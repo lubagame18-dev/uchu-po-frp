@@ -2477,11 +2477,7 @@ const PIC_PENDING = /^(search|commons):/i;
 /* Поисковый SVG-резерв можно обновить, не трогая картинки и схемы учителя. */
 function replaceableDeckPic(src, opts) {
   if (PIC_PENDING.test(src)) return true;
-  const meta = Media.parseOpts(opts);
-  const legacy = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" fill="none">' +
-    '<rect x="0" y="0" width="800" height="600" fill="#F8FAFC"';
-  return meta.fallback === "1" || Boolean(meta.q &&
-    src.startsWith("data:image/svg+xml;charset=utf-8," + encodeURIComponent(legacy)));
+  return Media.retryImage(src, opts) !== src;
 }
 function dropPendingPics(md) {
   if (!md) return md || "";

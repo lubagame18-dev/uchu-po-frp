@@ -2657,35 +2657,30 @@ const Media = (() => {
     }).filter(Boolean).sort((a, b) => b.score - a.score);
     return entries[0]?.item || null;
   }
-  /* Резервная картинка-схема (js/visualplan.js): локальный SVG без текста, карт и лиц.
-     Ставится только там, где раньше оставалась пустая заглушка «подберите картинку». */
-  function vpFallbackUrl(seed, subject) {
-    const VP = window.VisualPlan;
-    if (!VP || typeof VP.fallbackSvg !== "function") return "";
-    try {
-      const svg = VP.fallbackSvg(String(seed || ""), subject);
-      if (!svg) return "";
-      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(String(svg)).replace(/[()'"]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-    } catch (e) { console.warn("visualplan", e); return ""; }
+  function retryImage(src, opts) {
+    if (!src.startsWith("data:image/svg+xml")) return src;
+    const meta = parseOpts(opts);
+    const prefix = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" fill="none">' +
+      '<rect x="0" y="0" width="800" height="600" fill="#F8FAFC"';
+    if (meta.fallback !== "1" && !(meta.q && src.startsWith("data:image/svg+xml;charset=utf-8," + encodeURIComponent(prefix)))) return src;
+    return "search:" + encodeURIComponent(meta.q || "");
   }
-  function vpFallbackSeed(ctx, q) { return [ctx?.subject, ctx?.grade, ctx?.topic, q].map(x => String(x ?? "").trim()).join("|"); }
   async function autoFill(md, onProgress, ctx = {}) {
     // викторина, выбор ответа, самопроверка, справка и «Ответы» картинок не получают: вместо заглушки, вылезающей за рамку, токен просто убираем
-    md = md.replace(RE, (match, _caption, src, _options, index, source) => {
-      if (!/^(search|commons):/.test(src)) return match;
+    md = md.replace(RE, (match, caption, src, options, index, source) => {
+      const query = retryImage(src, options);
+      if (!/^(search|commons):/.test(query)) return match;
       const slide = slideOf(source, index);
-      return /"(quiz|choice|odd|selfcheck|appendix)"\s*:|"kind"\s*:\s*"(ref|check|choice|selfcheck|quiz)"/.test(slide) ? "" : match;
+      if (/"(quiz|choice|odd|selfcheck|appendix)"\s*:|"kind"\s*:\s*"(ref|check|choice|selfcheck|quiz)"/.test(slide)) return "";
+      if (query === src) return match;
+      const { fallback, ...meta } = parseOpts(options);
+      return mdImage(caption, query, meta);
     });
     // commons: — картина/иллюстрация с подписью (художник, название, год). Для art/map-интента —
     // строгая проверка подписи и второй запрос; если не подтвердилось, остаётся место «подберите репродукцию».
     for (const m of [...md.matchAll(RE)].filter(m => m[2].startsWith("commons:"))) {
       const q = decodeURIComponent(m[2].slice(8)).trim();
       const intent = artIntent(q);
-      const fbMap = intent === "map" ? vpFallbackUrl(vpFallbackSeed(ctx, q), ctx.subject) : "";
-      if (fbMap) { // карту не ищем вообще: сразу локальный резерв без картографических символов
-        md = md.replace(m[0], mdImage("Иллюстрация-схема: подберите наглядность сами", fbMap, { q, fallback: "1" }));
-        continue;
-      }
       /* Сначала своя база сайта: портреты писателей и деятелей, иллюстрации уроков.
          Для «commons:портрет»/«commons:картина» она даёт настоящую подобранную фотографию
          сразу и без интернета, а Викисклад — только запасной вариант. */
@@ -2699,58 +2694,31 @@ const Media = (() => {
         const from = curatedHit ? (hit.src || "База сайта") : "Викисклад";
         rep = mdImage(cap, src, { ...parseOpts(m[3]), q, from });
       }
-      else if (intent) { // случайное фото вместо картины/карты/схемы не ставим: локальный SVG-резерв или место с подсказкой
-        const isMap = intent === "map", isScheme = intent === "scheme";
-        const cap = `${m[1] || (isMap ? "Карта" : isScheme ? "Схема" : "Репродукция")} — ${isMap ? "подберите карту" : isScheme ? "подберите схему" : "подберите репродукцию"}`;
-        const fb = vpFallbackUrl(vpFallbackSeed(ctx, q), ctx.subject);
-        if (fb) { // подпись честная: это схема-резерв, а не подделка репродукции/карты
-          rep = mdImage(`Иллюстрация-схема: подберите ${isMap ? "наглядность" : isScheme ? "схему" : "репродукцию"} сами`, fb, { q, fallback: "1" });
-        } else {
-          const need = isMap
-            ? `Карту не удалось подобрать автоматически (искали «${q}»). Нажмите на место и выберите карту или картосхему с подписью.`
-            : isScheme
-              ? `Схему не удалось подобрать автоматически (искали «${q}»). Нажмите на место и выберите схему или диаграмму — либо оставьте текстовую схему на слайде.`
-              : `Репродукцию не удалось подобрать автоматически (искали «${q}»). Нажмите на место и выберите картину или иллюстрацию с подписью — художник, название, год.`;
-          rep = mdImage(cap, m[2], { q, need });
-        }
+      else if (intent) {
+        rep = mdImage(m[1], m[2], { ...parseOpts(m[3]), q, need: "Подходящее изображение не найдено. Нажмите, чтобы выбрать вручную." });
       }
-      else rep = mdImage(`${m[1]} (укажите художника и название)`, "search:" + q, { q });
+      else rep = mdImage(m[1], "search:" + encodeURIComponent(q), { ...parseOpts(m[3]), q });
       md = md.replace(m[0], rep);
     }
-    const todo = [...md.matchAll(RE)].filter(m => m[2].startsWith("search:"));
+    const todo = [...md.matchAll(RE)].filter(m => m[2].startsWith("search:") && m[2].slice(7).trim());
     let out = md, done = 0;
     const plan = await planImages(md, todo, ctx).catch(e => { console.warn("planImages", e); return []; });
     const usedUrl = new Set(), fresh = list => list.filter(x => !usedUrl.has(x.url)); // одна и та же картинка не повторяется на разных слайдах
     for (const [k, m] of todo.entries()) {
       const P = plan[k] || {}, q0 = decodeURIComponent(m[2].slice(7)), q = P.query || q0;
       const intent0 = artIntent(q0); // art/map-интент: проверяем, что пришла картина/карта, а не случайное фото
-      const fbMap0 = intent0 === "map" ? vpFallbackUrl(vpFallbackSeed(ctx, q0), ctx.subject) : "";
-      if (fbMap0) { // старый сохранённый урок с запросом карты: карту не ищем, ставим резерв без карт
-        out = out.replace(m[0], mdImage("Иллюстрация-схема: подберите наглядность сами", fbMap0, { ...Media_parse(m[3]), q: q0, fallback: "1" }));
-        onProgress && onProgress(++done, todo.length);
-        continue;
-      }
       const queries = [...new Set([q, P.alt, !P.strict ? q0 : ""].filter(Boolean))];
-      let found = null;
-      for (const query of queries) {
+      let found = /портрет/i.test(q0) ? pickBest(q0, fresh(localPeople(q0)), null, intent0) : null;
+      for (const query of found ? [] : queries) {
         if (P.must?.includes("\u0000")) break;
         found = pickBest(query, fresh(await search(query, 12, { yandex: false })), P.must, intent0, q0);
+        if (!found && proxyBase() && !intent0) {
+          found = pickBest(query, fresh(await yandexSearch(query)), P.must, intent0, q0);
+        }
         if (found) break;
       }
       if (found) usedUrl.add(found.url);
-      else { // не нашлось: локальный SVG-резерв вместо пустого места — о чём слайд и какую картинку подобрать
-        const sl = slideOf(md, m.index), title = ((sl.match(/^#{1,2}\s+(.+)$/m) || [])[1] || "").replace(/[🖼🎯💬📖🔍✍️🪞🏠🧩📝*_]/gu, "").trim();
-        const kw = P.must?.[0] && P.must[0] !== "\u0000" ? P.must[0] : "", lit = /«|портрет|иллюстрац/i.test(q0);
-        const fb = vpFallbackUrl(vpFallbackSeed(ctx, q0), ctx.subject);
-        if (fb) {
-          const fbCap = m[1] && !/подберите|карт[аыуе]/i.test(m[1]) ? m[1] : `Иллюстрация${title ? ": " + title : ""}`;
-          out = out.replace(m[0], mdImage(fbCap, fb, { ...Media_parse(m[3]), q: q0, fallback: "1" }));
-        } else {
-          const need = `На слайде — «${title || m[1] || q0}». Подходящую картинку сайт не нашёл, искал «${kw || q0}». Подберите сами: ${/портрет/i.test(q0) ? "портрет писателя с подписью — художник, год" : lit ? "иллюстрацию к этой сцене или герою — художник, название" : kw ? `фото или рисунок, где есть «${kw}» — как в примере на слайде` : "картинку к примеру или тексту на слайде"}.`;
-          const cap = intent0 ? `${m[1] || (intent0 === "map" ? "Карта" : "Репродукция")} — ${intent0 === "map" ? "подберите карту" : "подберите репродукцию"}` : m[1];
-          out = out.replace(m[0], mdImage(cap, m[2].split(" ")[0] === m[2] ? m[2] : m[2], { ...Media_parse(m[3]), q: q0, need }));
-        }
-      }
+      else out = out.replace(m[0], mdImage(m[1], m[2], { ...parseOpts(m[3]), q: q0, need: "Подходящее изображение не найдено. Нажмите, чтобы выбрать вручную." }));
       if (found) { const b = await toBlob(found.url); let src = found.url; if (b) { const id = "img-" + uid(); await Store.put("images", id, b); src = "idb:" + id; } out = out.replace(m[0], mdImage(found.cap || found.title || m[1], src, { ...parseOpts(m[3]), q, from: found.src })); }
       onProgress && onProgress(++done, todo.length);
     }
@@ -2759,13 +2727,13 @@ const Media = (() => {
   /* Умный подбор: для каждого слайда — его этап и главное ключевое слово; ищем строго по нему,
      найденную картинку проверяем по названию и описанию. С нейросетью — она выбирает слово сама. */
   const STOPW = new Set("язык языка русский литература урок урока тема темы правило правила предложение предложения слово слова определение определения оборот оборота причастие причастный причастного деепричастие член члены члена задание задания упражнение текст текста пример примеры вопрос вопросы ответ ответы алгоритм схема таблица класс классе учебник работа ученики учитель иллюстрация картина портрет обособление обособленные обособленный знаки знак запятая запятые препинания сегодня рефлексия мотивация закрепление домашнее итог вывод выводы цель часть части автор стихотворение произведение герой героя".split(" "));
-  const Media_parse = s => parseOpts(s);
   function slideOf(md, idx) { const a = md.lastIndexOf("\n---\n", idx), b = md.indexOf("\n---\n", idx); return md.slice(a < 0 ? 0 : a, b < 0 ? md.length : b); }
-  function guessKey(slide, q) {
+  function guessKey(slide, q, subject) {
     if (/портрет|иллюстрац|картин|«/.test(q) || /^[А-ЯЁ]\.\s?[А-ЯЁ]?/.test(q)) return { query: q, must: null }; // портрет, произведение — как есть (там своя проверка по фамилии)
     const txt = slide.replace(/!\[[^\]]*\]\([^)]*\)|<!-{2}[\s\S]*?-{2}>|[#*_>`|\-]/g, " ");
     // главное слово — из примера на слайде (а если его нет — из первого примера урока), а не из термина
     const quoted = (txt.match(/«[^»]{6,120}»/g) || []).join(" ");
+    if (!quoted && subject === "lit") return { query: q, must: null };
     if (!quoted) return { query: q, must: ["\u0000"], strict: true }; // нечего искать — место остаётся для ручного выбора
     const words = (quoted.toLowerCase().match(/[а-яё]{4,}/g) || []).filter(w => !STOPW.has(w) && !/(ть|ться|ешь|ет|ут|ют|ит|ат|ят|ал|ала|ли|ый|ий|ой|ая|ое|ее|ые|ие|ого|ему|ыми|ими|ом|ем|ся|ась|ось)$/.test(w));
     const freq = {}; words.forEach(w => freq[w] = (freq[w] || 0) + 1);
@@ -2775,7 +2743,7 @@ const Media = (() => {
   async function planImages(md, todo, ctx = {}) {
     if (!todo.length) return [];
     const slides = todo.map(m => slideOf(md, m.index).replace(/\s+/g, " ").trim().slice(0, 500));
-    const base = todo.map((m, i) => guessKey(slides[i], decodeURIComponent(m[2].slice(7))));
+    const base = todo.map((m, i) => guessKey(slides[i], decodeURIComponent(m[2].slice(7)), ctx.subject));
     const aiOk = window.AI?.configured?.() && (!window.Access || Access.aiAllowed());
     const ctxLine = `Предмет: ${window.Subjects?.name?.(ctx.subject) || ctx.subject || ""}. Класс: ${ctx.grade || ""}. Тема урока: «${ctx.topic || ""}».${ctx.goal ? " Цель урока: " + String(ctx.goal).slice(0, 200) + "." : ""}`;
     if (!aiOk) return base;
@@ -2918,7 +2886,7 @@ ${slides.map((s, i) => `Слайд ${i + 1}: ${s}`).join("\n")}
     bmp.close?.();
     return { data: c.toDataURL("image/png"), w: cw, h: ch };
   }
-  return { commons, yandexSearch, toBlob, proxyBase, get yandexState() { return yandexState; }, RE, preprocess, postprocess, hydrate, loadImage, figToMd, search, autoFill, pickBest, openPicker, exportData, parseOpts, mdImage, yandexUrl, artIntent, commonsOk };
+  return { commons, yandexSearch, toBlob, proxyBase, get yandexState() { return yandexState; }, RE, retryImage, preprocess, postprocess, hydrate, loadImage, figToMd, search, autoFill, pickBest, openPicker, exportData, parseOpts, mdImage, yandexUrl, artIntent, commonsOk };
 })();
 
 const HELP_MD = "# Как работать с сайтом\n\n## Создать урок\n1. **Конструктор** → предмет, класс, тема (стрелка ▾ — темы из ФРП).\n2. Номер урока по теме: 1-й, 2-й… Тип урока сайт определит сам.\n3. Отметьте: техкарта, презентация, рабочий лист → **«Создать урок»**. Урок собирает нейросеть: она опирается на ваши пожелания, встроенную базу и ФРП.\n\n**Уровень** — базовый / средний / сильный: базовый — больше объяснений и образцов, сильный — больше заданий и олимпиадные задачи. **Формат заданий** — школьный, ВПР, ОГЭ или ЕГЭ: выбирается карточками с превью теста; для экзамена — «Весь вариант» или «Только тему урока», стиль листа — строгий бланк, интерактивный или арт-поддержка.\n\n**Пожелания к уроку** — открытое окно под параметрами: напишите, что важно (класс слабый, нужна групповая работа, больше схем и картинок). Нейросеть выполнит их в первую очередь.\n\n**Фото учебника**: в пожеланиях кнопка «📷 Фото учебника» — сфотографируйте страницу, сайт распознает текст и задания, и урок пойдёт по ним дословно.\n\n## Поправить и скачать\n- Конспект и рабочий лист правятся прямо на странице: щёлкните по тексту.\n- **Правка с ИИ**: строка «Что изменить?» под документом. Слева выберите область: этот документ, **рабочий лист**, **презентацию** или **весь материал урока** — правка затронет только выбранное.\n- **Презентация**: в редакторе слайдов «✎ Слайд с ИИ» переписывает только выбранный слайд, «✎ Вся презентация» — всю презентацию по одной просьбе. «🎨 Оформление» меняет цвета и шрифты, «▶ Показ» — на весь экран.\n- **«Скачать»**: Word, PDF, PowerPoint или всё архивом.\n\n## Где хранятся уроки\nВ **«Моих уроках»**. Войдите в личный кабинет (**«Войти»** вверху справа) — уроки сохранятся в облаке и откроются на любом устройстве.\n\n## Свои материалы\n**«Материалы»** → **«Прикрепить и встроить»**. Сайт будет брать из них задания для уроков.\n\n## Тариф\nОдин тариф — **«С ИИ»**: 400 ₽/мес или 3900 ₽/год (≈325 ₽/мес, скидка 19%). Входит всё: конспект, техкарта, презентация, рабочий лист, контроль и памятки, картинки, выгрузка, облако — 50 уроков с ИИ в месяц. Не хватило — докупите уроки пакетом или любым количеством от 1 до 200 (7 ₽ за урок, минимум 70 ₽). Пробный доступ — 2 дня: 2 урока с ИИ.\n\n## Промокод\nКнопка тарифа вверху → войдите → внизу окна «Промокод».\n";
