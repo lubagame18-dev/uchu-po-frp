@@ -2393,7 +2393,7 @@ const Media = (() => {
   function figHtml(f, i) {
     const o = f.o, q = o.q || (/^(search|commons):/.test(f.src) ? decodeQuery(f.src.replace(/^(search|commons):/, "")) : f.cap);
     const empty = /^(search|commons):/.test(f.src) || !f.src;
-    return `<figure class="pic${empty ? " empty" : ""}" contenteditable="false" data-i="${i}" data-src="${esc(f.src)}" data-q="${esc(q)}" data-z="${esc(o.z || "1")}" data-x="${esc(o.x || "50")}" data-y="${esc(o.y || "50")}" data-cap="${esc(f.cap)}" data-from="${esc(o.from || "")}" data-source="${esc(o.source || "")}" data-credit="${esc(o.credit || "")}"${o.px ? ` data-px="${esc(o.px)}" data-py="${esc(o.py)}" data-pw="${esc(o.pw)}"` : ""}>`
+    return `<figure class="pic${empty ? " empty" : ""}" contenteditable="false" data-i="${i}" data-src="${esc(f.src)}" data-q="${esc(q)}" data-z="${esc(o.z || "1")}" data-x="${esc(o.x || "50")}" data-y="${esc(o.y || "50")}" data-cap="${esc(f.cap)}" data-from="${esc(o.from || "")}" data-source="${esc(o.source || "")}" data-credit="${esc(o.credit || "")}" data-hash="${esc(o.hash || "")}"${o.px ? ` data-px="${esc(o.px)}" data-py="${esc(o.py)}" data-pw="${esc(o.pw)}"` : ""}>`
       + (empty ? (o.need ? `<div class="pic-empty need"><b>🖼 Картинку подобрать не удалось</b><span>${esc(o.need)}</span><span class="small">Нажмите, чтобы подобрать самим</span></div>` : `<div class="pic-empty"><b>Нет картинки</b><span>Нажмите, чтобы подобрать</span></div>`) : `<img alt="${esc(f.cap)}" crossorigin="anonymous" style="transform:scale(${+o.z || 1});object-position:${+o.x || 50}% ${+o.y || 50}%;transform-origin:${+o.x || 50}% ${+o.y || 50}%">`)
       + `<figcaption>${esc(f.cap)}</figcaption></figure>`;
   }
@@ -2461,7 +2461,7 @@ const Media = (() => {
     const u = URL.createObjectURL(blob); urlCache.set(id, u); return u;
   }
   function figToMd(fig) {
-    const o = { q: fig.dataset.q, from: fig.dataset.from, source: fig.dataset.source, credit: fig.dataset.credit }; if (+fig.dataset.z !== 1) { o.z = fig.dataset.z; o.x = fig.dataset.x; o.y = fig.dataset.y; }
+    const o = { q: fig.dataset.q, from: fig.dataset.from, source: fig.dataset.source, credit: fig.dataset.credit, hash: fig.dataset.hash }; if (+fig.dataset.z !== 1) { o.z = fig.dataset.z; o.x = fig.dataset.x; o.y = fig.dataset.y; }
     if (fig.dataset.px) { o.px = fig.dataset.px; o.py = fig.dataset.py; o.pw = fig.dataset.pw; } // v5: свободное положение картинки на слайде
     const src = fig.dataset.src || "search:" + (fig.dataset.q || "");
     return "\n\n" + mdImage(fig.dataset.cap, src, o) + "\n\n";
@@ -2503,10 +2503,51 @@ const Media = (() => {
      Если в запросе есть человек из базы – его портрет идёт первым, без поиска в интернете. */
   const pnorm = s => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[«»"'.,:;!?()]/g, " ").replace(/\s+/g, " ").trim();
   const isName = f => String(f).split(/\s+/).every(w => /^([А-ЯЁA-Z]|[IVX]+$|де$|фон$|да$|ди$)/.test(w));
+  const portraitWords = /(?:^|\s)(?:портрет|биография|фото|фотография|portrait|biography)(?=\s|$)/giu;
+  const personText = value => String(value || "").replace(/_/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").toLowerCase().replace(/ё/g, "е").trim();
+  const personAliases = person => {
+    const parts = person.name.split(/\s+/);
+    return [person.name, parts.at(-1) + " " + parts.slice(0, -1).join(" "),
+      [parts[0], parts.at(-1)].join(" "), ...(person.forms || [])].map(personText);
+  };
+  function portraitPerson(query) {
+    const name = personText(personText(query).replace(portraitWords, " "));
+    if (!name) return null;
+    const words = name.split(" ");
+    const matches = Object.values(window.UCHU_PEOPLE?.people || {}).filter(person => {
+      if (!person.name) return false;
+      if (personAliases(person).includes(name)) return true;
+      if (!/портрет|биограф|фото/i.test(query)) return false;
+      const surname = personText(person.name).split(" ").at(-1);
+      return /(?:ов|ев|ин|ын)$/.test(surname) && ["а", "у", "ым", "е"].some(ending => words.includes(surname + ending));
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function portraitMatches(person, item) {
+    if (item.portraitConflict) return false;
+    if (item.url === person.img || (person.wikidata && item.personId === person.wikidata)) return true;
+    if (person.source && item.page && imageIdentity(item) === imageIdentity({ page: person.source })) return true;
+    return Boolean(item.article && personAliases(person).includes(personText(item.article)));
+  }
+  const portraitQuery = query => {
+    const person = portraitPerson(query);
+    return person ? person.name + " портрет" : "";
+  };
+  function mismatchedPortrait(query, caption, src, source) {
+    const target = portraitPerson(query);
+    if (!target) return false;
+    const label = personText(caption);
+    return Object.values(window.UCHU_PEOPLE?.people || {}).some(person =>
+      person !== target && person.name && (src === person.img ||
+        (source && person.source && imageIdentity({ page: source }) === imageIdentity({ page: person.source })) ||
+        [personText(person.name), personText(person.name.split(/\s+/).reverse().join(" "))].some(alias =>
+          alias && (" " + label + " ").includes(" " + alias + " "))));
+  }
   function localPeople(query) {
     const P = window.UCHU_PEOPLE?.people; if (!P) return [];
+    const target = portraitPerson(query);
     const t = " " + pnorm(query) + " ", ask = /портрет|фото|писател|поэт|автор|деятел|императ|цар|княз|полковод|учен|биограф/i.test(query), out = [];
-    for (const x of Object.values(P)) {
+    for (const x of target ? [target] : Object.values(P)) {
       const nw = String(x.name || "").split(/\s+/);
       const forms = [x.name, nw.length === 3 ? nw[0] + " " + nw[2] : "", ...(x.forms || [])].filter(f => f && isName(f) && f.replace(/[^А-ЯЁа-яёA-Za-z]/g, "").length >= 4);
       const hit = forms.some(f => {
@@ -2516,7 +2557,7 @@ const Media = (() => {
         const stem = nf.length > 5 ? nf.slice(0, nf.length - 1) : nf;
         return new RegExp("[ -]" + stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[а-я]{0,3} ").test(t);
       });
-      if (hit) out.push({ url: x.img, thumb: x.img, title: `${x.name}${x.years ? `, ${x.years}` : ""}${x.role ? ` – ${x.role}` : ""}`, src: "База сайта", domain: "uchu-po-frp.ru", credit: [x.author, x.license].filter(Boolean).join(", "), local: true });
+      if (target || hit) out.push({ personId: x.wikidata, page: x.source, url: x.img, thumb: x.img, title: `${x.name}${x.years ? `, ${x.years}` : ""}${x.role ? ` – ${x.role}` : ""}`, src: "База сайта", domain: "uchu-po-frp.ru", credit: [x.author, x.license].filter(Boolean).join(", "), local: true });
     }
     return out.slice(0, 3);
   }
@@ -2536,7 +2577,7 @@ const Media = (() => {
   const EN_WIKI = "https://en.wikipedia.org/w/api.php";
   const mediaApi = (host, params) => getJson(host + "?" + new URLSearchParams({ action: "query", format: "json", origin: "*", ...params }));
   const pagesOf = json => Object.values(json.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
-  const exactWikiQuery = query => String(query || "").replace(/(?:^|\s)(?:портрет|репродукция|картина|фотография|иллюстрация)(?=\s|$)/gi, " ").replace(/[«»"]/g, "").trim();
+  const exactWikiQuery = query => String(query || "").replace(/(?:^|\s)(?:портрет|репродукция|картина|фотография|иллюстрация|portrait)(?=\s|$)/gi, " ").replace(/[«»"]/g, "").trim();
   async function wikiImages(query, host) {
     const title = exactWikiQuery(query);
     if (!title) return [];
@@ -2557,17 +2598,39 @@ const Media = (() => {
       });
     } catch { return []; }
   }
+  async function verifyCommonsPortraits(items, person) {
+    if (!person.wikidata) return items;
+    const ids = items.map(item => item.commonsId).filter(Boolean);
+    if (!ids.length) return items;
+    try {
+      const result = await getJson(C + "?" + new URLSearchParams({
+        action: "wbgetentities", ids: [...new Set(ids)].join("|"), props: "claims", format: "json", origin: "*"
+      }));
+      return items.map(item => {
+        const entity = result.entities?.[item.commonsId];
+        const depicts = (entity?.statements || entity?.claims)?.P180 || [];
+        const subjects = [...new Set(depicts.filter(claim => claim.rank !== "deprecated")
+          .map(claim => claim.mainsnak?.datavalue?.value?.id).filter(Boolean))];
+        if (!subjects.length) return item;
+        return subjects.length === 1 && subjects[0] === person.wikidata
+          ? { ...item, personId: person.wikidata } : { ...item, portraitConflict: true };
+      });
+    } catch { return items; }
+  }
   async function search(query, limit = 12, opts = {}) {
     const q = String(query || "").trim();
     if (!q) return [];
-    const mine = [...localPeople(q), ...(/портрет/i.test(q) ? [] : localLessons(q))];
+    const person = portraitPerson(q);
+    const mine = [...localPeople(q), ...(person || /портрет/i.test(q) ? [] : localLessons(q))];
     const sources = await Promise.all([
       wikiImages(q, W), wikiImages(q, EN_WIKI), commons(q, Math.min(limit, 20)),
-      opts.yandex === false ? [] : yandexSearch(q, Math.max(limit, 16))
+      person || opts.yandex === false ? [] : yandexSearch(q, Math.max(limit, 16))
     ]);
     const seen = new Set();
-    return [...mine, ...sources.flat()].filter(r => {
-      const key = r.page || r.url;
+    const remote = person ? await verifyCommonsPortraits(sources.flat(), person) : sources.flat();
+    return [...mine, ...remote].filter(r => {
+      if (person && !portraitMatches(person, r)) return false;
+      const key = imageIdentity(r);
       return !seen.has(key) && seen.add(key);
     }).slice(0, limit);
   }
@@ -2625,7 +2688,7 @@ const Media = (() => {
     const author = /^(?:unknown|неизвест)/i.test(artist) ? "" : artist;
     return { url, thumb: url.replace(/\/\d+px-/, "/320px-"), title: name, file, description, artist: author, license,
       cap: [author, name, year].filter(Boolean).join(" · "), src: "Викисклад", page: ii.descriptionurl,
-      width: ii.width, height: ii.height };
+      width: ii.width, height: ii.height, commonsId: pg.pageid ? "M" + pg.pageid : "" };
   }
   async function commons(query, limit = 8, opts = {}) {
     try {
@@ -2650,6 +2713,7 @@ const Media = (() => {
     const words = imageWords(q).filter(word => word.length > 2 && !GENRE_STOP.test(word) &&
       !/^(схем[аыуе]?|график|диаграмм[аыу]?|россия|класса|образец)$/.test(word));
     const required = (must || []).filter(term => imageWords(term).length);
+    const person = portraitPerson(subjectQuery) || portraitPerson(q);
     const names = qNames(subjectQuery);
     const leadNames = names.length ? names : [];
     /* Картинки собственной базы сайта (портреты писателей и исторических деятелей, иллюстрации уроков)
@@ -2659,6 +2723,7 @@ const Media = (() => {
        и слайд оставался с пустой схемой вместо фотографии. */
     const curated = item => !!(item && (item.local || /^(?:База сайта|Схема сайта)$/.test(String(item.src || ""))));
     const entries = items.map((item, i) => {
+      if (person && !portraitMatches(person, item)) return null;
       const title = imageTitle(item);
       const ours = curated(item);
       if (!title || item.noTitle || generatedImage.test(title) || decorativeImage.test([item.file, item.title].join(" ")) ||
@@ -2669,10 +2734,10 @@ const Media = (() => {
          совпадения всех слов запроса: иначе «Плодовое тело гриба» из библиотеки отбрасывалось.
          Но совсем без совпадения по теме свою картинку тоже не ставим. */
       const named = leadNames.some(name => hasImageTerm(name, title));
-      if (required.some(term => !hasImageTerm(term, title))) return null;
-      if (leadNames.length && !required.length && !named && !item.exact) return null;
+      if (!person && required.some(term => !hasImageTerm(term, title))) return null;
+      if (!person && leadNames.length && !required.length && !named && !item.exact) return null;
       const hits = words.filter(word => hasImageTerm(word, title)).length;
-      if (!item.exact && !required.length && hits < Math.min(2, words.length) && !named) return null;
+      if (!person && !item.exact && !required.length && hits < Math.min(2, words.length) && !named) return null;
       if (!words.length && !required.length && !item.exact) return null;
       if (ours && words.length && !named && !required.some(term => hasImageTerm(term, title)) && !hits) return null;
       return { item, localPortrait: ours && named && /портрет/i.test(subjectQuery),
@@ -2692,8 +2757,43 @@ const Media = (() => {
   }
   const textSlide = title => /^(?:план урока|маршрут урока|домашнее задание|рефлексия|итоги? урока|цель урока|условные обозначения)(?:$|[\s:—–.!])/i
     .test(String(title || "").replace(/^[^\p{L}\p{N}]+/u, "").trim());
-  const imageOptions = (hit, query) => ({ q: query, from: hit.src, source: hit.page?.replace(/\)/g, "%29"), credit: hit.credit || [hit.artist, hit.license].filter(Boolean).join(" · ") });
-  const imageIdentity = hit => hit.page || hit.url;
+  const imageOptions = (hit, query) => ({ q: query, from: hit.src, source: hit.page?.replace(/\)/g, "%29"), credit: hit.credit || [hit.artist, hit.license].filter(Boolean).join(" · "), hash: hit.hash });
+  function imageIdentity(hit) {
+    const source = hit.page || hit.url || "";
+    const file = source.match(/^https:\/\/commons\.wikimedia\.org\/wiki\/File:([^?#]+)/i);
+    if (!file) return source;
+    return "commons-file:" + decodeQuery(file[1]).replace(/_/g, " ").normalize("NFC");
+  }
+  function perceptualHash(image) {
+    if (typeof OffscreenCanvas !== "function") return "";
+    const ctx = new OffscreenCanvas(9, 8).getContext("2d", { willReadFrequently: true });
+    if (!ctx) return "";
+    ctx.drawImage(image, 0, 0, 9, 8);
+    const pixels = ctx.getImageData(0, 0, 9, 8).data;
+    const light = i => pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+    let bits = "";
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const pos = (y * 9 + x) * 4;
+        bits += light(pos) > light(pos + 4) ? "1" : "0";
+      }
+    }
+    const ones = bits.replace(/0/g, "").length;
+    return ones >= 8 && ones <= 56 ? bits : "";
+  }
+  function similarImage(hash, used) {
+    if (!hash) return false;
+    return [...used].some(key => {
+      if (!key.startsWith("visual:")) return false;
+      const previous = key.slice(7);
+      if (previous.length !== hash.length) return false;
+      let distance = 0;
+      for (let i = 0; i < hash.length; i++) {
+        if (previous[i] !== hash[i] && ++distance > 4) return false;
+      }
+      return true;
+    });
+  }
   async function findIllustration(query, opts = {}) {
     const { intent = artIntent(query), must, subjectQuery = query, used = new Set(), local = [] } = opts;
     const available = hits => hits.filter(hit => !used.has(imageIdentity(hit)));
@@ -2709,9 +2809,13 @@ const Media = (() => {
       if (typeof createImageBitmap === "function") {
         try {
           const image = await createImageBitmap(blob);
-          const valid = Math.min(image.width, image.height) >= 300;
-          image.close();
-          if (!valid) continue;
+          try {
+            if (Math.min(image.width, image.height) < 300) continue;
+            hit.hash = perceptualHash(image);
+            if (similarImage(hit.hash, used)) continue;
+          } finally {
+            image.close();
+          }
         } catch { continue; }
       }
       try {
@@ -2725,11 +2829,15 @@ const Media = (() => {
   async function autoFill(md, onProgress) {
     const todo = [...md.matchAll(RE)].filter(m => /^(search|commons):/.test(m[2]));
     const used = new Set([...md.matchAll(RE)].filter(m => !/^(search|commons):/.test(m[2]))
-      .map(m => parseOpts(m[3]).source || m[2]));
+      .flatMap(m => {
+        const { source, hash } = parseOpts(m[3]);
+        return [imageIdentity({ page: source, url: m[2] }), ...(hash ? ["visual:" + hash] : [])];
+      }));
     const requests = todo.map(m => {
-      const q = decodeQuery(m[2].replace(/^(search|commons):/, ""));
+      const rawQuery = decodeQuery(m[2].replace(/^(search|commons):/, ""));
       const slide = slideOf(md, m.index);
       const title = slide.match(/^#{1,2}\s+(.+)$/m)?.[1];
+      const q = portraitQuery(title) || rawQuery;
       if (!q || textSlide(title) || /"(quiz|choice|odd|selfcheck)"\s*:|"kind"\s*:\s*"(ref|check|choice|selfcheck|quiz|hw)"/.test(slide)) return null;
       return { q, intent: artIntent(q) };
     });
@@ -2746,6 +2854,7 @@ const Media = (() => {
           const selected = await findIllustration(query, { used, intent, subjectQuery: q });
           if (!selected) continue;
           used.add(imageIdentity(selected.hit));
+          if (selected.hit.hash) used.add("visual:" + selected.hit.hash);
           out += mdImage(selected.hit.cap || selected.hit.title, selected.src, { ...parseOpts(m[3]), need: "", ...imageOptions(selected.hit, query) });
           break;
         }
@@ -2765,7 +2874,7 @@ const Media = (() => {
 
   /* ---------- окно подбора ---------- */
   function openPicker(fig, onSave) {
-    const st = { src: fig.dataset.src.startsWith("search:") ? "" : fig.dataset.src, blob: null, z: +fig.dataset.z || 1, x: +fig.dataset.x || 50, y: +fig.dataset.y || 50, cap: fig.dataset.cap || "", q: fig.dataset.q || fig.dataset.cap || "", info: { from: fig.dataset.from, source: fig.dataset.source, credit: fig.dataset.credit } };
+    const st = { src: fig.dataset.src.startsWith("search:") ? "" : fig.dataset.src, blob: null, z: +fig.dataset.z || 1, x: +fig.dataset.x || 50, y: +fig.dataset.y || 50, cap: fig.dataset.cap || "", q: fig.dataset.q || fig.dataset.cap || "", info: { from: fig.dataset.from, source: fig.dataset.source, credit: fig.dataset.credit, hash: fig.dataset.hash } };
     const m = openModal(`<div class="dialog"><div class="dlg-h"><h2>Картинка для слайда</h2><button class="btn ghost x" data-close aria-label="Закрыть">×</button></div>
     <div class="dlg-b picker">
       <div class="pk-left">
@@ -2879,7 +2988,7 @@ const Media = (() => {
     bmp.close?.();
     return { data: c.toDataURL("image/png"), w: cw, h: ch };
   }
-  return { commons, yandexSearch, toBlob, proxyBase, get yandexState() { return yandexState; }, RE, retryImage, obsoleteVisual, textSlide, imageOptions, imageIdentity, findIllustration, preprocess, postprocess, hydrate, loadImage, figToMd, search, autoFill, pickBest, openPicker, exportData, parseOpts, mdImage, yandexUrl, artIntent, commonsOk };
+  return { commons, yandexSearch, toBlob, proxyBase, get yandexState() { return yandexState; }, RE, retryImage, obsoleteVisual, textSlide, imageOptions, imageIdentity, similarImage, portraitQuery, mismatchedPortrait, findIllustration, preprocess, postprocess, hydrate, loadImage, figToMd, search, autoFill, pickBest, openPicker, exportData, parseOpts, mdImage, yandexUrl, artIntent, commonsOk };
 })();
 
 const HELP_MD = "# Как работать с сайтом\n\n## Создать урок\n1. **Конструктор** → предмет, класс, тема (стрелка ▾ — темы из ФРП).\n2. Номер урока по теме: 1-й, 2-й… Тип урока сайт определит сам.\n3. Отметьте: техкарта, презентация, рабочий лист → **«Создать урок»**. Урок собирает нейросеть: она опирается на ваши пожелания, встроенную базу и ФРП.\n\n**Уровень** — базовый / средний / сильный: базовый — больше объяснений и образцов, сильный — больше заданий и олимпиадные задачи. **Формат заданий** — школьный, ВПР, ОГЭ или ЕГЭ: выбирается карточками с превью теста; для экзамена — «Весь вариант» или «Только тему урока», стиль листа — строгий бланк, интерактивный или арт-поддержка.\n\n**Пожелания к уроку** — открытое окно под параметрами: напишите, что важно (класс слабый, нужна групповая работа, больше схем и картинок). Нейросеть выполнит их в первую очередь.\n\n**Фото учебника**: в пожеланиях кнопка «📷 Фото учебника» — сфотографируйте страницу, сайт распознает текст и задания, и урок пойдёт по ним дословно.\n\n## Поправить и скачать\n- Конспект и рабочий лист правятся прямо на странице: щёлкните по тексту.\n- **Правка с ИИ**: строка «Что изменить?» под документом. Слева выберите область: этот документ, **рабочий лист**, **презентацию** или **весь материал урока** — правка затронет только выбранное.\n- **Презентация**: в редакторе слайдов «✎ Слайд с ИИ» переписывает только выбранный слайд, «✎ Вся презентация» — всю презентацию по одной просьбе. «🎨 Оформление» меняет цвета и шрифты, «▶ Показ» — на весь экран.\n- **«Скачать»**: Word, PDF, PowerPoint или всё архивом.\n\n## Где хранятся уроки\nВ **«Моих уроках»**. Войдите в личный кабинет (**«Войти»** вверху справа) — уроки сохранятся в облаке и откроются на любом устройстве.\n\n## Свои материалы\n**«Материалы»** → **«Прикрепить и встроить»**. Сайт будет брать из них задания для уроков.\n\n## Тариф\nОдин тариф — **«С ИИ»**: 400 ₽/мес или 3900 ₽/год (≈325 ₽/мес, скидка 19%). Входит всё: конспект, техкарта, презентация, рабочий лист, контроль и памятки, картинки, выгрузка, облако — 50 уроков с ИИ в месяц. Не хватило — докупите уроки пакетом или любым количеством от 1 до 200 (7 ₽ за урок, минимум 70 ₽). Пробный доступ — 2 дня: 2 урока с ИИ.\n\n## Промокод\nКнопка тарифа вверху → войдите → внизу окна «Промокод».\n";

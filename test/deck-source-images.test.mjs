@@ -18,10 +18,10 @@ const artwork = {
   }]
 };
 
-function setup(fetch) {
+function setup(fetch, people) {
   const saved = new Map();
   const ctx = vm.createContext({
-    window: {}, document: { addEventListener() {}, createElement: () => ({ getContext: () => ({}) }) }, URLSearchParams, AbortSignal, fetch, debounce: fn => fn,
+    window: { UCHU_PEOPLE: people ? { people } : undefined }, document: { addEventListener() {}, createElement: () => ({ getContext: () => ({}) }) }, URLSearchParams, AbortSignal, fetch, debounce: fn => fn,
     uid: () => String(saved.size + 1),
     Store: { put: async (_table, id, blob) => saved.set(id, blob) }
   });
@@ -85,4 +85,40 @@ test("пользовательский сайт не подключает ген
   assert.doesNotMatch(read("index.html"), /js\/imagegen\.js|id="(?:deckAiChk|wsAiChk)"/);
   assert.doesNotMatch(read("js/slides.js"), /sxAiPic|ImageGen\.image/);
   assert.doesNotMatch(read("js/app-part2.js"), /ImageGen\.|aiDeckPics/);
+});
+
+const griboedov = {
+  name: "Александр Сергеевич Грибоедов", img: "img/people/griboedov.webp",
+  wikidata: "Q15001", forms: ["А. С. Грибоедов", "Грибоедов"]
+};
+const pushkin = {
+  name: "Александр Сергеевич Пушкин", img: "img/people/pushkin.webp",
+  wikidata: "Q7200", forms: ["А. С. Пушкин", "Пушкин"]
+};
+const people = { griboedov, pushkin };
+
+test("имя и отчество не заменяют подтверждение личности портрета", async () => {
+  const { Media } = setup(async () => Response.json({}), people);
+  const decoy = { title: pushkin.name, url: pushkin.img, exact: true, local: true, personId: pushkin.wikidata };
+  const expected = { title: griboedov.name, url: griboedov.img, local: true, personId: griboedov.wikidata };
+  for (const q of [griboedov.name, "Грибоедов, Александр Сергеевич", "Портрет Александра Сергеевича Грибоедова"]) {
+    assert.equal(Media.pickBest(q, [decoy]), null);
+    assert.equal(Media.pickBest(q, [decoy, expected]), expected);
+    assert.equal((await Media.search(q))[0].url, griboedov.img);
+  }
+  assert.equal(Media.mismatchedPortrait(griboedov.name, pushkin.name + ", 1799–1837", "idb:old"), true);
+  const output = await Media.autoFill("## " + griboedov.name + "\n\n![Портрет](search:Пушкин)");
+  assert.match(output, /griboedov\.webp/);
+  assert.doesNotMatch(output, /pushkin\.webp/);
+});
+
+test("дубли распознаются по одному файлу Викисклада и близкому отпечатку", () => {
+  const { Media } = setup();
+  const a = Media.imageIdentity({ page: "https://commons.wikimedia.org/wiki/File:Portrait_(author).jpg" });
+  const b = Media.imageIdentity({ page: "https://commons.wikimedia.org/wiki/File:Portrait_%28author%29.jpg?ref=test" });
+  assert.equal(a, b);
+  const reference = "01".repeat(32);
+  const used = new Set(["visual:" + reference]);
+  assert.equal(Media.similarImage("1111" + reference.slice(4), used), true);
+  assert.equal(Media.similarImage("10".repeat(32), used), false);
 });
