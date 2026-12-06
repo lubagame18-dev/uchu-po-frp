@@ -43,13 +43,13 @@ jobs:
             [ -e "$image" ] || continue
             aws s3 cp "$image" "s3://uchu-po-frp.ru/$image" \
               --endpoint-url https://storage.yandexcloud.net \
-              --content-type image/png --cache-control 'public, max-age=86400' --no-progress
+              --content-type image/png --cache-control 'public, max-age=3600' --no-progress
           done
           for image in mandelstam-bio/img/*.jpg; do
             [ -e "$image" ] || continue
             aws s3 cp "$image" "s3://uchu-po-frp.ru/$image" \
               --endpoint-url https://storage.yandexcloud.net \
-              --content-type image/jpeg --cache-control 'public, max-age=86400' --no-progress
+              --content-type image/jpeg --cache-control 'public, max-age=3600' --no-progress
           done
       - name: Upload PDF export dependencies
         run: |
@@ -80,7 +80,7 @@ jobs:
             test "$(wc -c < "$f")" -gt 3500
             aws s3 cp "$f" "s3://uchu-po-frp.ru/mandelstam-bio/img/$(basename "$f")" \
               --endpoint-url https://storage.yandexcloud.net \
-              --content-type image/jpeg --cache-control 'public, max-age=86400' --no-progress
+              --content-type image/jpeg --cache-control 'public, max-age=3600' --no-progress
           done
       - name: Create licensed Bach organ excerpt and upload MP3
         run: |
