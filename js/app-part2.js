@@ -2347,7 +2347,7 @@ async function buildLessonFromForm() {
   p.extra = { ...state.extra };
   try { const tk = String(p.topic || "").trim().toLowerCase() + "|" + p.subject; for (const m of state.materials) if (m.pinned) { m.pinned = false; m.pinTopic = tk; Store.put("materials", m.id, m); } paintPinned(); } catch (e) { console.warn("pin", e); }
   state.wishes = ""; if ($("#wishes")) $("#wishes").value = ""; Object.assign(state.extra, { extraFile: "", hwFile: "", extraText: "", hwText: "" }); ["#xExtraTxt", "#xHwTxt"].forEach(id => { if ($(id)) $(id).value = ""; }); readForm(); // пожелания и файлы — только для этого урока, к следующему не переходят
-  if (state.textChoice?.key === planKey(p)) { if (state.textChoice.mode === "skip") { p.textSkip = true; p.textStatus = TEXT_SKIPPED; } else if (validWorkText(state.textOverride?.text)) { p.textOverride = state.textOverride; p.textStatus = TEXT_FOUND; } }
+  if (state.textChoice?.key === planKey(p)) { if (state.textChoice.mode === "skip") { p.textSkip = true; p.textStatus = TEXT_SKIPPED; } else if (state.textChoice.mode === "text" && state.textOverride?.text?.trim()) { p.textOverride = state.textOverride; p.textStatus = TEXT_FOUND; } }
   state.textOverride = null; state.textChoice = null; setTimeout(() => textLookupSoon(), 0); // текст, который учитель добавил сам
   if (p.notes?.prompt) p.wishes = p.notes.prompt;
   window.Usage?.begin("Сборка урока", state.topic); // тариф, промокод, бесплатный лимит (сервер)
@@ -2355,7 +2355,7 @@ async function buildLessonFromForm() {
   if (window.AI?.configured()) {
     const norm0 = x => String(x || "").toLowerCase().replace(/ё/g, "е").replace(/[^а-яa-z0-9]+/g, " ").trim();
     const nt0 = norm0(p.topic), known = nt0.length >= 4 && topicList().items.some(i => { const x = norm0(i.title || i); return x === nt0 || x.includes(nt0); });
-    if (!known && p.topic.length >= 3) {
+    if (!known && p.topic.length >= 3 && !p.workTexts && !p.textOverride) {
       try {
         const subj = window.Subjects?.name ? Subjects.name(p.subject) : p.subject;
         const q = `Ты методист. Учитель вписал тему школьного урока (предмет: ${subj}, ${p.grade} класс). Исправь опечатки, орфографию и пунктуацию, правильно запиши имена и названия (произведения оставь в «ёлочках»). Если тема сформулирована слишком поверхностно (одно слово, обрывок, разговорная фраза), переформулируй её как нормальную тему урока, не меняя смысла и не добавляя новых фактов. Если с темой всё хорошо, верни её без изменений. Верни только тему одной строкой, без кавычек вокруг и без пояснений.\n\nТема: ${p.topic}`;
@@ -2366,6 +2366,10 @@ async function buildLessonFromForm() {
   }
   const { notes: _n, textOverride: _text, ...pParams } = p;
   const L = { id: uid(), title: p.topic, params: { ...pParams, type: { id: type.id, name: type.name, reason: type.reason }, control: p.control, examFocus: p.examFocus, wsDesign: "interactive" }, docs: {}, createdAt: new Date().toISOString(), built: "ai", status: {}, notes: p.notes };
+  if (p.subject === "lit" && !p.workTexts && !p.textSkip && !["bio", "movement", "genre", "theory"].includes(type.id) && !window.Variety?.authorOverview?.(p)) {
+    const own = p.textOverride || (validWorkText(p.notes?.text) ? { text: p.notes.text, source: "текст из заметок учителя" } : null);
+    if (own?.text) L.planFull = { workText: { title: window.Variety?.workTitles(p.topic)[0] || p.topic, text: own.text, source: own.source, url: own.url } };
+  }
   if (p.variantLabel) L.variant = { label: p.variantLabel, control: p.control, focus: p.examFocus, seed: p.variantSeed };
   // техкарта нужна для сборки конспекта, презентации и листа; если её не выбрали — собираем «за кадром»
   // Все предметы используют общую содержательную основу; скрытая техкарта остаётся в L.tech.
@@ -2402,8 +2406,24 @@ async function textLookup() {
   const topic = $("#topic").value.trim(), seq = ++textSeq;
   const work = (topic.match(/«([^»]+)»/) || [])[1], author = window.Engine?.authorOf ? Engine.authorOf(topic) : "";
   dropStaleTextChoice(textBoxKey());
-  if (state.subject !== "lit" || !window.Variety || Variety.workTitles(topic).length > 1 || ["movement", "genre", "theory"].includes(state.type?.id) || Variety.authorOverview({ subject: state.subject, topic }) || topic.length < 4 || (!work && !author)) { box.hidden = true; box.innerHTML = ""; return; }
+  if (state.subject !== "lit" || !window.Variety || ["movement", "genre", "theory"].includes(state.type?.id) || Variety.authorOverview({ subject: state.subject, topic }) || topic.length < 4 || (!work && !author && !Variety.workTitles(topic).length)) { box.hidden = true; box.innerHTML = ""; return; }
   const key = textBoxKey(); dropStaleTextChoice(key); const ch = state.textChoice;
+  const titles = Variety.workTitles(topic);
+  if (titles.length > 1) {
+    const works = ch?.mode === "works" ? ch.works : titles.map(title => ({ title }));
+    box.hidden = false;
+    box.innerHTML = '<div class="mat-row">' + works.map((item, i) => `<button type="button" class="btn sm ghost" data-work="${i}">${item.text ? "✓ Заменить" : "Встроить"} «${esc(item.title)}»</button>`).join("") + '</div>';
+    box.querySelectorAll("[data-work]").forEach(button => button.onclick = async () => {
+      const index = Number(button.dataset.work);
+      const item = works[index];
+      const answer = await askWorkText({ subject: "lit", topic, grade: state.grade }, item.title, author || "", { manual: true });
+      if (!answer || key !== textBoxKey()) return;
+      state.textChoice = { key, mode: "works", works: works.map((w, n) => n === index
+        ? { ...w, text: answer.text || "", skip: !!answer.skip, source: answer.text ? "текст, добавленный учителем" : "", url: "" } : w) };
+      await textLookup();
+    });
+    return;
+  }
   if (ch && ch.key === key) { paintTextBox(box, ch.mode === "skip" ? "skip" : "text", work, author, key); return; }
   if (pendingPlan && pendingPlan.key === key && validWorkText(pendingPlan.plan?.text)) { paintTextBox(box, "found", work, author, key, pendingPlan.plan); return; }
   box.hidden = false; box.innerHTML = `<div class="small" style="margin-top:8px">Ищу текст произведения…</div>`;
@@ -2451,13 +2471,15 @@ async function checkWorkText(p, type) {
     $("#createHint").textContent = "Ищу каждое произведение отдельно…";
     const chosen = state.textChoice;
     const savedWorks = chosen?.key === planKey(p) && chosen.mode === "works" ? chosen.works : null;
-    const works = savedWorks ? savedWorks.map(item => ({ ...item })) : await Variety.findWorks(p);
+    const works = await Variety.findWorks(p, savedWorks);
     $("#createHint").textContent = "";
     for (const item of works) {
-      if (item.text) continue;
+      if (item.text || item.skip) continue;
       const answer = await askWorkText(p, item.title, Engine.authorOf(p.topic) || "");
       if (!answer) return null;
-      if (answer.text) Object.assign(item, { text: answer.text, source: "материал учителя" });
+      if (answer.text) Object.assign(item, { text: answer.text, source: "материал учителя", url: "" });
+      else item.skip = true;
+      state.textChoice = { key: planKey(p), mode: "works", works };
     }
     p.workTexts = works;
     return true;
@@ -2473,7 +2495,7 @@ async function checkWorkText(p, type) {
   if (validWorkText(window.Notes?.snapshot?.()?.text)) return true;
   if (state.textChoice && state.textChoice.key === planKey(p)) {
     const ch = state.textChoice;
-    if (ch.mode === "text" && validWorkText(state.textOverride?.text)) return true;
+    if (ch.mode === "text" && state.textOverride?.text?.trim()) { p.textOverride = state.textOverride; p.textStatus = TEXT_FOUND; return true; }
     if (ch.mode === "skip") { p.textSkip = true; p.textStatus = TEXT_SKIPPED; return true; }
   }
   if (pendingPlan && pendingPlan.key === planKey(p) && validWorkText(pendingPlan.plan?.text)) return remember(pendingPlan.plan);
@@ -2612,7 +2634,7 @@ function askWorkText(p, work, author, opts = {}) {
       const selected = [...unique.values()];
       const t = selected.length ? selected.map(f => f.text).join("\n\n") : raw;
       if (frags.length && !selected.length) { msg.textContent = "Текст большой: выберите хотя бы один фрагмент — урок не должен собираться по всему произведению сразу."; return; }
-      if (t.length < 80) { msg.textContent = "Нужен текст подлиннее (хотя бы одна строфа или абзац) — или нажмите «Продолжить без текста»."; return; }
+      if (!t) { msg.textContent = "Вставьте текст произведения или выберите «Продолжить без текста»."; return; }
       let a = 0;
       const fragments = selected.map(f => {
         const end = a + f.text.length, range = { a, end, label: f.title, why: f.why };
@@ -3188,7 +3210,7 @@ function rememberVerbatim(L, p) {
   if (p.plan?.biography) L.planFull = { biography: true, authorSources: p.plan.authorSources || [] };
   if (p.exFull?.length) L.exFull = p.exFull;
   const A = p.plan?.analysis;
-  if (A?.verse && A.stanzas?.length) L.planFull = { analysis: { verse: true, stanzas: A.stanzas }, textSource: p.plan.textSource || null };
+  if (A?.verse && A.stanzas?.length) L.planFull = { ...(L.planFull || {}), analysis: { verse: true, stanzas: A.stanzas }, textSource: p.plan.textSource || null };
   if (p.plan?.kit) L.planFull = { ...(L.planFull || {}), analysis: { ...(L.planFull?.analysis || {}), verse: !!A?.verse, heroes: A?.heroes || [] }, textSource: p.plan.textSource || null, kit: p.plan.kit };
 }
 /* v5: план урока (текст произведения, анализ, образцовый урок, необычный формат) — до сборки листов */
@@ -3748,14 +3770,26 @@ function autoTheme(L, p) {
 }
 /* Текст не найден: попросить помощи — поиск в Яндексе и Викитеке, вставка или файл, пересборка одной кнопкой */
 function savedLessonWorks(L) {
-  return L.planFull?.works || L.params?.workTexts;
+  const works = L.planFull?.works;
+  const params = L.params?.workTexts;
+  if (Array.isArray(works) || Array.isArray(params)) {
+    const byTitle = new Map((params || []).map(w => [w.title, w]));
+    for (const work of works || []) if (work.text?.trim() || !byTitle.has(work.title)) byTitle.set(work.title, work);
+    return [...byTitle.values()];
+  }
+  const own = L.planFull?.workText || L.params?.textOverride || (validWorkText(L.notes?.text) ? { text: L.notes.text, source: "текст из заметок учителя" } : null);
+  const topic = L.params?.topic || L.title;
+  if (L.params?.subject === "lit" && own?.text?.trim() && !L.params?.textSkip && !L.planFull?.biography &&
+      !["bio", "genre", "movement", "theory"].includes(L.params?.type?.id) && (window.Variety?.workTitles(topic).length || 0) <= 1) {
+    return [{ ...own, title: own.title || window.Variety?.workTitles(topic)[0] || topic }];
+  }
 }
 function insertSavedLessonTexts(L) {
   const works = savedLessonWorks(L);
   const doc = L.docs?.lesson;
   if (!doc || !Array.isArray(works) || !works.some(w => String(w.text || "").trim())) return;
   const plain = value => String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  let md = doc.replace(/^\|[^\n]*Сайт не получил дословный текст \(Викитека недоступна или произведение не найдено\)[^\n]*\n\|[- :|]+\n+/gm, "");
+  let md = doc.replace(/^\|[^\n]*Сайт не получил дословный текст \(Викитека недоступна или произведение не найдено\)[^\n]*\n(?:\|[- :|]+\n+)?/gm, "");
   const found = plain(md);
   const standalone = [];
   const insertions = new Map();
@@ -3778,7 +3812,7 @@ function insertSavedLessonTexts(L) {
       }
       continue;
     }
-    if (plain(text) && found.includes(plain(text))) {
+    if (plain(text).length >= 80 && found.includes(plain(text))) {
       if (includeQuestions) {
         const stage = stages.find(match => plain(match[0]).includes(plain(title)));
         const index = stage ? (stages.find(match => match.index > stage.index)?.index ?? md.length) : md.length;
@@ -3786,7 +3820,7 @@ function insertSavedLessonTexts(L) {
       }
       continue;
     }
-    const lines = text.split(/\r?\n/).map(line => line ? "> " + line + "  " : ">").join("\n");
+    const lines = text.split(/\r?\n/).map(line => line ? "> " + esc(line).replace(/([\\`*_[\]~])/g, "\\$1") + "  " : ">").join("\n");
     const source = /^https?:\/\//i.test(work.url || "")
       ? `\n\n[Источник](${work.url.replace(/\)/g, "%29").replace(/\s/g, encodeURIComponent)})`
       : work.source ? "\n\nИсточник — " + work.source : "";
@@ -3842,30 +3876,27 @@ function openAddText(L) {
       <li><b>Скопируйте текст</b> (или нужный фрагмент) и вставьте сюда — либо загрузите файл (.txt, .docx, .pdf из учебника):
       <textarea id="atText" rows="10" placeholder="Вставьте текст произведения или фрагмента…"></textarea>
       <div class="mat-row"><label class="btn sm ghost file-btn">📎 Загрузить файл<input type="file" id="atFile" accept=".txt,.md,.docx,.pdf,.doc,.rtf" hidden></label><span class="small" id="atMsg"></span></div></li>
-      <li><b>Пересоберите урок</b> — те же параметры, но по вашему тексту.</li></ol>
-    <div class="pk-foot"><button class="btn flame" id="atGo">Пересобрать урок с этим текстом</button><span class="small">Текст используется только для этого урока.</span></div></div></div>`);
+      <li><b>Сохраните текст</b> — он появится в конспекте этого урока.</li></ol>
+    <div class="pk-foot"><button class="btn flame" id="atGo">Добавить текст в конспект</button><span class="small">Текст используется только для этого урока.</span></div></div></div>`);
   const ta = m.querySelector("#atText"), msg = m.querySelector("#atMsg");
   m.querySelector("#atFile").onchange = async ev => { const f = ev.target.files[0]; if (!f) return; msg.textContent = "Читаю файл…"; try { const r = await readFile(f); ta.value = String(r.text || "").trim(); msg.textContent = ta.value ? `Готово: ${ta.value.length} знаков.` : "В файле не нашлось текста — вставьте вручную."; } catch (er) { msg.textContent = "Не получилось прочитать: " + (er.message || er); } };
   m.querySelector("#atGo").onclick = async () => {
-    const t = ta.value.trim(); if (t.length < 80) { msg.textContent = "Нужен текст подлиннее (хотя бы одна строфа или абзац)."; return; }
+    const text = ta.value.trim();
+    if (!text) { msg.textContent = "Вставьте текст или загрузите файл."; return; }
+    const button = m.querySelector("#atGo");
+    button.disabled = true;
+    const added = { title: work, text, source: "текст, добавленный учителем" };
+    const planFull = { ...L.planFull };
+    if (status.works) planFull.works = status.works.map(item => item.title === work ? added : item);
+    else planFull.workText = added;
+    const updated = { ...L, planFull, docs: { ...L.docs }, status: { ...L.status, lesson: "ok" } };
+    if (!updated.docs.lesson && updated.docs.conspect) updated.docs.lesson = LessonNotes.build(updated.docs.conspect, { ...P, plan: { ...L.plan, ...planFull } });
+    if (!updated.docs.lesson) updated.docs.lesson = `# ${esc(L.title || P.topic)}\n`;
+    if (!(await saveLesson(updated))) { button.disabled = false; return; }
+    Object.assign(L, updated);
     closeModal();
-    Object.assign(state, { subject: P.subject, grade: P.grade, duration: P.duration || 45, mode: P.mode || "school", lessonNo: P.lessonNo || 1, control: P.control || "school", topic: P.topic });
-    if ($("#wsPages") && worksheetPageLimit(P)) $("#wsPages").value = P.wsPages;
-    state.stage = stageOfSubject(P.subject, P.grade).id;
-    setSeg("segStage", state.stage); fillSubjects(state.stage); fillGrades(); $("#topic").value = state.topic;
-    const source = "текст, добавленный учителем";
-    if (status.works) {
-      state.textOverride = null;
-      state.textChoice = { key: planKey(P), mode: "works",
-        works: status.works.map(item => item.title === work ? { ...item, text: t, source } : item) };
-    } else {
-      state.textOverride = { text: t, source };
-      state.textChoice = { key: planKey(P), mode: "text" };
-    }
-    const replacement = await createLesson();
-    if (replacement?.id && await Store.get("lessons", replacement.id)) {
-      try { await Store.del("lessons", L.id); if (window.Account) Account.remove(L.id); } catch { }
-    }
+    if (state.lesson?.id === L.id) { state.active = "lesson"; renderLesson(); }
+    toast("Текст добавлен в конспект.");
   };
 }
 /* Окно «Промты»: промт этого урока (замысел + конспект + слайды + лист) и общий промт; копировать, править, пересобрать */
@@ -4212,7 +4243,7 @@ async function saveLesson(L) {
   insertSavedLessonTexts(L);
   const rec = { id: L.id, title: L.title, params: L.params, docs: L.docs, built: L.built, createdAt: L.createdAt, updatedAt: new Date().toISOString(), plan: L.plan || null, verify: L.verify || null, notes: L.notes || null, prompts: L.prompts || null, more: L.more || [], design: L.design || null, slideTheme: L.slideTheme || null, slideThemeAuto: L.slideThemeAuto ?? null, slideFonts: L.slideFonts || null, artDirection: L.artDirection || null, slideAnim: L.slideAnim || null, exFull: L.exFull || null, planFull: L.planFull || null, deckOutline: L.deckOutline || null, pending: L.pending || null, wantAi: L.wantAi || false, web: L.web || null, art: L.art || null, quiz: L.quiz || null, quizAt: L.quizAt || null, lastRefine: L.lastRefine || null };
   if (L.wsAllocated) rec.wsAllocated = true;
-  try { await Store.put("lessons", L.id, rec); } catch (e) { toast(e?.code === "quota_exceeded" ? "Память браузера заполнена: удалите старые уроки или материалы." : "Не удалось сохранить урок."); }
+  try { await Store.put("lessons", L.id, rec); return true; } catch (e) { toast(e?.code === "quota_exceeded" ? "Память браузера заполнена: удалите старые уроки или материалы." : "Не удалось сохранить урок."); }
 }
 async function listLessons() { try { return (await Store.all("lessons")).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))); } catch { return []; } }
 function lessonCard(L, sample) {
