@@ -626,6 +626,15 @@ html.gated .entry-card input{font-size:20px}
 @media (max-width:520px){html.gated .entry-card{padding:20px 16px}html.gated .entry-card .form-grid{grid-template-columns:1fr}html.gated .entry-card input{width:100%;min-width:0}}
 .has-profile .entry-band{display:none!important}
 
+/* sync details */
+.memory-card{background:var(--card2);border:.5pt solid #e0cdb0;border-left:2.2pt solid var(--oxblood);border-radius:2mm;padding:clamp(14px,2vw,20px);margin:0 0 clamp(18px,2.4vw,26px);max-width:62ch}
+.memory-kicker{font:400 12px/1.3 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.memory-card p:last-child{font-size:clamp(18px,1.4vw,21px);line-height:1.5;color:var(--ink-2);margin:0}
+.concept-card{margin-top:clamp(16px,2vw,22px);padding:clamp(14px,2vw,20px);background:var(--card2);border:.5pt solid #e0cdb0}
+.concept-title{font:400 clamp(22px,2vw,28px)/1.1 var(--display);color:var(--oxblood);letter-spacing:.04em;margin:0 0 6px}
+.concept-card p:last-child{font-size:clamp(18px,1.4vw,21px);line-height:1.5;color:var(--ink-2);margin:0}
+.bridge p + p{margin-top:10px}
+
 @media print{
  .letter-paper.is-tucked{opacity:1!important;transform:none!important;filter:none!important;pointer-events:auto}
  .bottle-hint{display:none!important}
@@ -1034,7 +1043,7 @@ try{
         <h1 id="heroTitle"><span>Осип</span><span>Мандельштам</span></h1>
         <p class="hero-sub">Верность себе в эпоху <em>«века-волкодава»</em></p>
         <p class="hero-hook">Эпоха пыталась вычеркнуть его имя, а он оставил на стекле вечности свой узор. Этот урок собран из подлинных фотографий, стихов и одного письма, которое не успели отправить.</p>
-        <p class="hero-question">Вопрос урока: что помогает человеку сохранить себя, когда эпоха требует обратного?</p>
+        <p class="hero-question">Вопрос урока: что помогает человеку остаться собой, когда время давит на него?</p>
         <div class="hero-actions">
           <a class="btn btn--primary" href="#scene-1">Начать урок</a>
         </div>
@@ -1094,6 +1103,10 @@ try{
       <h2 id="h-body">«Дано мне тело: что мне делать с ним...»</h2>
       <p class="scene-sub">Восемнадцатилетний поэт спрашивает, кому сказать спасибо за то, что он живет. Одно слово в первой строке меняет весь ответ.</p>
     </header>
+    <div class="memory-card reveal">
+      <p class="memory-kicker">Перед чтением · комната воспоминаний</p>
+      <p>Вспомните минуту тихой радости. Не обязательно большое событие: важен звук, запах, свет или чьё-то слово. Запишите одну подробность в рабочий лист - к ней мы вернёмся в конце.</p>
+    </div>
     <div class="scene-grid">
       <div class="stack">
         <div class="diary-wrap reveal">
@@ -1217,7 +1230,7 @@ try{
           <details class="stop"><summary><b>1900-1907</b><span>Тенишевское училище</span></summary><p>Одно из самых свободных учебных заведений России. Учитель словесности - В. В. Гиппиус. Позже в том же училище учился Владимир Набоков.</p></details>
           <details class="stop"><summary><b>1908-1909</b><span>Париж, Сорбонна</span></summary><p>Слушает лекции в Сорбонне и Collège de France, вглядывается в средневековые соборы.</p></details>
           <details class="stop"><summary><b>1909-1910</b><span>Гейдельберг</span></summary><p>Философский факультет Гейдельбергского университета: читает и переводит.</p></details>
-          <details class="stop"><summary><b>1911</b><span>Крещение и университет</span></summary><p>В Выборге принимает крещение: так обходили процентную норму для евреев при поступлении. С 10 сентября 1911 года он студент Петербургского университета. Подробнее - в конверте справа.</p></details>
+          <details class="stop"><summary><b>1911</b><span>Крещение и университет</span></summary><p>В Выборге принимает крещение: так обходили процентную норму для евреев при поступлении. С 10 сентября 1911 года он студент Петербургского университета. В этом же году складывается «Цех поэтов». Подробнее - в конверте справа.</p></details>
           <details class="stop"><summary><b>1913</b><span>«Камень»</span></summary><p>Первая книга стихов. Тираж 300 экземпляров, на собственные деньги. Первоначальное название - «Раковина».</p></details>
         </div>
 
@@ -1234,6 +1247,10 @@ try{
           <p class="saved-print" aria-hidden="true"></p>
           <div class="task-actions"><button class="btn btn--small" type="submit">Сохранить в карту</button><span class="status" role="status" aria-live="polite"></span></div>
         </form>
+        <div class="concept-card paper torn reveal">
+          <p class="concept-title">Акмеизм</p>
+          <p>От греческого «акме» - высшая степень, расцвет. Акмеисты считали, что роза хороша сама по себе, а слово должно быть точным и вещественным, как камень. Отсюда название первой книги - «Камень» (1913).</p>
+        </div>
       </div>
 
       <div class="stack">
@@ -1533,6 +1550,7 @@ try{
           </button>
         </div>
         <ol class="timeline timeline--fate">
+          <li><b>1933</b><span>Пишет «Мы живём, под собою не чуя страны…» — стихи о Сталине.</span></li>
           <li><b>1934</b><span>Первый арест. Ссылка в Чердынь, затем Воронеж.</span></li>
           <li><b>1938</b><span>Второй арест и пересыльный лагерь под Владивостоком.</span></li>
           <li><b>27 декабря 1938</b><span>Поэт умер. Ему было 47 лет.</span></li>
@@ -1622,8 +1640,9 @@ try{
     </div>
 
     <div class="bridge reveal">
-      <p class="hand">К следующему уроку</p>
-      <p>Послушайте, как стихи Мандельштама читают актеры и поют музыканты. Запишите, что меняется, когда стихи звучат чужим голосом, и почему поэт сравнивает свое слово с узором, который нельзя зачеркнуть.</p>
+      <p class="hand">Домашнее задание (на выбор)</p>
+      <p><b>1.</b> «Письмо в бутылке»: напишите Мандельштаму 5–7 предложений. Начните так: «Осип Эмильевич, ваша бутылка дошла. Из всего, что я сегодня прочитал(а), ко мне достучалась строка…».</p>
+      <p><b>2.</b> Выучите наизусть «Бессонница. Гомер. Тугие паруса…» и подготовьте выразительное чтение.</p>
     </div>
   </div>
 </section>
