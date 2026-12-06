@@ -17,10 +17,87 @@ const Subjects = (() => {
   list.push(ANY);
   const plugin = id => { const s = list.find(x => x.id === id); return s?.kit ? s.kit() || null : null; };
   const name = id => id === "any" ? (window.state?.anyName || "Другой предмет") : (list.find(x => x.id === id)?.name || id);
+  const humanities = new Set(["lit", "lit1", "ru", "ru1", "eng", "hist", "soc", "mhk", "izo", "mus", "orkse"]);
+  const isContinuation = p => Number(p.lessonNo) > 1 || /^(?:продолжение|закрепление)$/.test(String(p.lessonNo || ""));
+  const canPoll = p => !humanities.has(p.subject) || isContinuation(p);
+  const reviewStage = /^(?:опрос|проверка (?:домашн|д\/з|знаний)|актуализация|короткое повторение|хронологическая разминка|повторение предыдущ)/i;
+  const profiles = {
+    hist: {
+      onz: "Учитель вводит эпоху и исторический вопрос → ученики устанавливают порядок событий → сопоставляют причины и последствия → подтверждают вывод источником.",
+      refl: "Формулируют исторический вопрос → составляют паспорт источника → находят свидетельство → оценивают его границы → формулируют доказательный ответ.",
+      gen: "Восстанавливают хронологию темы → сопоставляют процессы и позиции → проверяют причинно-следственную схему → обосновывают обобщение.",
+      compare: "Сопоставляют процессы по одним критериям: условия, действия, последствия. Подтверждают сходство и различия источниками.",
+      person: "Восстанавливают контекст эпохи, соотносят решения деятеля с обстоятельствами, отделяют свидетельство от оценки и формулируют аргументированное суждение.",
+      ctrl: "Получают инструктаж и критерии → выполняют работу с датами, фактами и источником → сверяют ответы с критериями."
+    },
+    lit: {
+      movement: "Учитель вводит эпоху и понятие направления → ученики обнаруживают его признаки в примерах разных авторов → сравнивают сходства и различия → проверяют вывод на новом фрагменте.",
+      genre: "Учитель даёт рабочее определение жанра → ученики сопоставляют примеры и контрпример → формулируют признаки → обосновывают жанровое решение.",
+      compare: "Читают произведения отдельно → выбирают единое основание сравнения → заполняют таблицу со свидетельствами из каждого текста → объясняют различия без подмены авторов.",
+      theory: "Учитель вводит литературное понятие → показывает его действие на примере → ученики находят признак и объясняют его роль → проверяют применение."
+    },
+    soc: { onz: "Разберите конкретную общественную ситуацию → введите понятие → примените норму или принцип к новому случаю." },
+    mhk: { onz: "Учитель вводит эпоху и стиль → класс сравнивает два памятника культуры → ученики объясняют признаки по видимым деталям." },
+    izo: { onz: "Покажите приём на произведении → ученики описывают наблюдаемое → применяют приём в собственной работе." },
+    mus: { onz: "Учитель задаёт установку на слушание → ученики различают выразительные средства → сравнивают два фрагмента и обосновывают вывод." },
+    orkse: { onz: "Вводите понятие через конкретный культурный пример → сопоставляйте точки зрения → формулируйте уважительное аргументированное суждение." },
+    lit1: { onz: "Учитель знакомит с произведением → чтение с установкой → простые наблюдения по тексту → пересказ или подбор опорной строки." }
+  };
+  function lessonType(p) {
+    const native = (plugin(p.subject) || Engine).detectType(p);
+    if (!humanities.has(p.subject)) return native;
+    const steps = (native.stages || []).map((title, i) => ({ title, minutes: native.mins?.[i] || 1 }));
+    let openingSeen = false;
+    const stages = steps.filter(x => {
+      if (!reviewStage.test(x.title)) return true;
+      if (!canPoll(p)) return false;
+      if (/проверка (?:домашн|д\/з)/i.test(x.title)) return false;
+      if (openingSeen) return false;
+      openingSeen = true;
+      x.title = "Связь с предыдущим этапом этой темы";
+      return true;
+    });
+    if (!canPoll(p) && native.id !== "ctrl" && native.id !== "bio" && !stages.some(x => /^Введение в тему/.test(x.title))) {
+      const insert = Math.min(1, stages.length);
+      stages.splice(insert, 0, { title: "Введение в тему: слово учителя", minutes: 3 });
+    }
+    if (canPoll(p) && native.id !== "ctrl" && !openingSeen && !stages.some(x => /^Связь с предыдущим/.test(x.title))) {
+      stages.splice(Math.min(1, stages.length), 0, { title: "Связь с предыдущим этапом этой темы", minutes: 3 });
+    }
+    const sum = stages.reduce((total, x) => total + x.minutes, 0);
+    const duration = Math.max(stages.length, Number(p.duration) || native.mins?.reduce((a, b) => a + b, 0) || sum);
+    const mins = stages.map(x => Math.max(1, Math.floor(x.minutes * duration / sum)));
+    let remainder = duration - mins.reduce((a, b) => a + b, 0);
+    for (const [i] of stages.map((x, i) => [i, x.minutes]).sort((a, b) => b[1] - a[1])) {
+      if (!remainder) break;
+      if (remainder > 0) { mins[i]++; remainder--; }
+      else { const delta = Math.min(mins[i] - 1, -remainder); mins[i] -= delta; remainder += delta; }
+    }
+    return { ...native, stages: stages.map(x => x.title), ...(native.mins ? { mins } : {}) };
+  }
+  function method(p, type = p.type || lessonType(p)) {
+    const common = {
+      onz: "Поставь учебную задачу, покажи предметный пример, сформулируй новое знание и дай пробное применение.",
+      lab: "Введи процедуру и условия, организуй практическое действие, запись наблюдений, проверку результата и вывод.",
+      refl: "Дай предметное задание, локализуй ошибку, организуй коррекцию и повторное самостоятельное применение.",
+      gen: "Сопоставь изученные случаи, выдели систему признаков, проверь перенос на новое задание.",
+      sys: "Сопоставь изученные случаи, построй схему связей и проверь перенос знаний.",
+      ctrl: "Дай инструкцию, самостоятельные задания по освоенной теме и отдельные критерии проверки."
+    };
+    return [profiles[p.subject]?.[type.id] || common[type.id] || type.focus,
+      type.stages?.length ? "Этапы: " + type.stages.join(" → ") : ""].filter(Boolean).join("\n");
+  }
+  function opening(p) {
+    if (!humanities.has(p.subject)) return "";
+    return canPoll(p)
+      ? "В начале — один краткий опрос без отвлечённых тем: восстанови уже изученный этап этой же темы. Назови конкретную пройденную биографию, произведение, документ или событие только если оно указано в материалах. При неизвестном содержании предыдущего урока учитель сам даёт связку."
+      : "Первый урок по новому материалу открывает учитель: представь тему, короткий контекст, цель и вопрос урока. Исключи вступительный опрос, проверку домашнего задания и вопросы на знание нового материала. Задания после изучения материала допустимы.";
+  }
   /* Проверка домашнего задания — только по тому, что действительно задавали:
      текст/файл учителя или д/з прошлого урока из «Моих уроков» (p.prevHw = { text, src }).
      Нет сведений — проверка формальная, без выдуманных заданий и ответов. */
   function hw(p) {
+    if (!canPoll(p)) return null;
     const t = String(p?.prevHw?.text || "").replace(/\r/g, "").trim(); if (!t) return null;
     const clean = x => x.split("\n").map(l => l.replace(/^#+\s*/, "").replace(/^\*\*(Тема|Класс)[^\n]*$/i, "").replace(/^[-–—]{3,}$/, "").trim()).filter(l => l && !/^[*_\s]+$/.test(l) && !/^домашнее задание$/i.test(l.replace(/[*:]/g, "").trim())).join("\n").trim();
     const parts = t.split(/\n?\s*\**\s*(?:🔑)?\s*\**\s*(?:Ключ|Ответы)(?:\s*\(для учителя\))?\s*\**\s*:\s*\**/i);
@@ -268,6 +345,6 @@ const Subjects = (() => {
     const names = [...new Set(W.sources.map(x => String(x.domain || x.title || "").replace(/^www\./, "")).filter(Boolean))];
     return `## 📚 Материал по теме${br}${br}${body}${names.length ? `*Источники: ${names.join(", ")}.*${br}` : ""}`;
   }
-  return { list, plugin, name, iconOf, hw, hwCheck, planData, planTopics, frp, frpDoc, webFacts, webBlock };
+  return { list, plugin, lessonType, method, opening, canPoll, name, iconOf, hw, hwCheck, planData, planTopics, frp, frpDoc, webFacts, webBlock };
 })();
 window.Subjects = Subjects;

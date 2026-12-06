@@ -475,6 +475,74 @@ const Variety = (() => {
     const r = await fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }); if (!r.ok) return null;
     const j = await r.json(); return j?.ok ? j : null;
   }
+  function workTitles(topic) {
+    return [...new Set([...String(topic || "").matchAll(/«([^»]+)»|„([^“]+)“|“([^”]+)”|"([^"]+)"/g)]
+      .map(m => (m[1] || m[2] || m[3] || m[4]).trim()).filter(Boolean))];
+  }
+  async function findWorks(p) {
+    if (Array.isArray(p.workTexts)) return p.workTexts;
+    const author = Engine.authorOf(p.topic) || biographyAuthor(p.topic);
+    const surname = author.split(/[.\s]+/).filter(Boolean).at(-1) || "";
+    const titles = workTitles(p.topic);
+    const result = [];
+    for (let i = 0; i < titles.length; i += 4) {
+      result.push(...await Promise.all(titles.slice(i, i + 4).map(async title => {
+        const match = p.textSkip ? null : await Base.wikisourceText([title, surname].filter(Boolean).join(" "), 120000, { title, author }).catch(() => null);
+        return { title, text: match?.text || "", source: match?.source || "", url: match?.url || "" };
+      })));
+    }
+    return result;
+  }
+  const workBlock = works => works.map((x, i) => `### Текст ${i + 1}. «${x.title}»\n\n${x.text
+    ? x.text.trim().split("\n").map(line => "> " + line).join("\n") + (x.url ? `\n\n[Источник](${x.url})` : x.source ? "\n\nИсточник: " + x.source : "")
+    : "Подлинный текст пока отсутствует. Сверьте его с учебником или добавьте свой экземпляр."}`).join("\n\n");
+  function comparisonWorksheet(p) {
+    const works = p.plan.works;
+    return [
+      `# Рабочий лист · ${p.topic}`, "Имя ____________________  Класс ______",
+      workBlock(works),
+      "## Сопоставление\n\nВыберите одно основание: тема, лирический герой, образы или интонация. Подтвердите каждое наблюдение строкой соответствующего текста.",
+      "| Произведение | Наблюдение | Доказательство |",
+      "|---|---|---|",
+      ...works.map(w => `| ${w.title.replace(/\|/g, "∣")} |  |  |`),
+      "\n**Вывод.** Что сближает произведения и чем они отличаются? Объясните различие по одному признаку. Если текста нет, оставьте его строку открытой до сверки.",
+      "\n**Критерии:** единое основание сравнения, точные свидетельства, обоснованный вывод."
+    ].join("\n");
+  }
+  const overviewTasks = {
+    movement: [
+      "Учитель объясняет, в какую эпоху возникло направление и какую задачу ставили его авторы.",
+      "Сопоставьте два подписанных примера. Найдите по одному общему признаку и запишите слова или детали, которые его показывают.",
+      "Разделите признаки направления и индивидуальные особенности автора. Дайте обоснование для каждого наблюдения.",
+      "Проверьте один признак на новом фрагменте и объясните, достаточно ли его для определения направления."
+    ],
+    genre: [
+      "Учитель формулирует рабочее определение жанра и показывает образец.",
+      "Сопоставьте образец с текстом другого жанра по сюжету, строению и цели. Отметьте совпадения и различия.",
+      "Выведите два признака жанра. Покажите каждый на примере.",
+      "Определите жанр нового фрагмента и обоснуйте ответ двумя наблюдениями."
+    ],
+    theory: [
+      "Учитель даёт рабочее определение и показывает, что именно нужно заметить в примере.",
+      "Найдите литературный приём в примере и выпишите слова, по которым его узнали.",
+      "Объясните, как изменился бы смысл без этого приёма.",
+      "Проверьте определение на новом примере и объясните результат."
+    ]
+  };
+  function overviewStep(type, stage) {
+    const tasks = overviewTasks[type?.id];
+    if (!tasks) return "";
+    const own = (type.stages || []).filter(s => !/^(?:Введение в тему: слово учителя|Домашнее задание|Итог)/i.test(s));
+    return tasks[own.indexOf(stage)] || "";
+  }
+  function overviewWorksheet(p, type) {
+    const tasks = overviewTasks[type?.id];
+    if (!tasks) return "";
+    return [`# Рабочий лист · ${p.topic}`, "Имя ____________________  Класс ______",
+      "Материал для работы: подпишите предложенные учителем примеры и запишите страницы или ссылки.",
+      ...tasks.slice(1).map((question, i) => `### Задание ${i + 1}\n\n${question}\n\n________________________________________\n\n________________________________________`),
+      "Критерии: признаки сформулированы точно, наблюдения подтверждены конкретным примером, итог объяснён."].join("\n\n");
+  }
   async function findText(p) {
     if (p.textSkip) return null;
     const own = p.textOverride?.text ? p.textOverride : { text: p.notes?.text, source: "текст из заметок учителя" };
@@ -492,19 +560,23 @@ const Variety = (() => {
     reseed(p.topic + p.grade + p.lessonNo);
     const samples = p.subject === "lit" && typeof Learn !== "undefined" ? Learn.lessonsFor(p.topic, p.grade, 3) : [];
     const biography = authorOverview(p) || (p.subject === "lit" && type.id === "bio");
-    const found = await findText(p).catch(() => null);
+    const titles = p.subject === "lit" ? workTitles(p.topic) : [];
+    const works = titles.length > 1 ? await findWorks(p) : null;
+    const overview = ["genre", "movement", "theory"].includes(type.id);
+    const found = !works && !overview ? await findText(p).catch(() => null) : null;
     const author = typeof Engine !== "undefined" ? Engine.authorOf(p.topic) : null;
     const title = (p.topic.match(/«([^»]+)»/) || [])[1] || null;
     const A = found ? analyze(found.text, { title, author, source: found.source, url: found.url, verse: found.verse ?? (/стихотворени|поэма|баллада|сонет/i.test(p.topic) ? true : undefined), epic: /epic|commented/.test(type.id) }) : null;
-    const fmt = biography ? null : p.subject === "lit" ? chooseFormat(A, p, type) : chooseRuFormat(p);
+    const fmt = biography || works || overview ? null : p.subject === "lit" ? chooseFormat(A, p, type) : chooseRuFormat(p);
     const sample = samples[0] || null;
-    const st = biography ? { stages: biographyMethod(p).stages.map(s => s.title), note: "биография через хронологию, анализ источника и связь с творчеством" } : p.subject === "lit" ? adaptStages(type, p, A, sample, fmt) : { stages: type.stages.slice(), note: "" };
+    const st = biography ? { stages: biographyMethod(p).stages.map(s => s.title), note: "биография через хронологию, анализ источника и связь с творчеством" } : p.subject === "lit" && !works && !overview && window.Subjects?.canPoll?.(p) !== false ? adaptStages(type, p, A, sample, fmt) : { stages: type.stages.slice(), note: "" };
     const plan = { text: found ? String(found.text).slice(0, 400000) : null, analysis: A, format: fmt, sample: sample ? { topic: sample.topic, src: sample.src, num: sample.num, epigraph: sample.epigraph, questions: sample.questions.slice(0, 40).map(q => q.text) } : null, stages: st.stages, structureNote: st.note, textSource: found ? found.source : null, textUrl: found?.url || null, used: [] };
+    if (works) plan.works = works;
     // открытые и образовательные источники (параллельно, с ограничением по времени — урок не ждёт дольше 12 с)
     if (biography) {
       plan.biography = true;
       plan.authorSources = await biographySources(p);
-    } else if (p.subject === "lit" && (title || author)) {
+    } else if (p.subject === "lit" && !works && !overview && (title || author)) {
       const sur = author ? author.split(/\s|\./).filter(Boolean).pop() : "";
       const [wk, edu] = await Promise.all([wikiDeep(title, sur).catch(() => null), eduSearch(`${title ? "«" + title + "» " : ""}${author || ""}`.trim(), [title, sur].filter(Boolean)).catch(() => null)]);
       if (wk) { plan.workWiki = wk.text; plan.wikiUrl = wk.url; plan.wikiTitle = wk.title; }
@@ -518,7 +590,7 @@ const Variety = (() => {
     // все разработки уроков по произведению из встроенной базы — вопросы для поиска проблемного
     plan.sampleQs = samples.flatMap(sm => (sm.questions || []).map(q => ({ q: q.text || String(q), src: sm.src, topic: sm.topic }))).slice(0, 120);
     // методический набор урока литературы: фрагменты, вопросы с ответами, словарь, термины, выводы
-    if (p.subject === "lit" && !biography && typeof LitKit !== "undefined") { try { plan.kit = LitKit.build(p, plan); } catch (e) { console.warn("LitKit", e); } }
+    if (p.subject === "lit" && !biography && !works && !overview && typeof LitKit !== "undefined") { try { plan.kit = LitKit.build(p, plan); } catch (e) { console.warn("LitKit", e); } }
     // профиль урока русского языка: свой формат для орфографии, пунктуации, синтаксиса, лексики, стилей…
     if (p.subject === "ru" && typeof RuKit !== "undefined") { try { plan.rukit = RuKit.build(p); const st2 = type.id !== "ctrl" && !/контрол/i.test(type.name || "") ? RuKit.stagesFor(plan.rukit) : null; if (st2) { plan.stages = st2; plan.structureNote = `урок-практикум (${plan.rukit.label.toLowerCase()})`; } } catch (e) { console.warn("RuKit", e); } }
     return plan;
@@ -736,6 +808,9 @@ ${G.map((g, i) => `| ${i + 1} | ${g.word} |  | ${L[i]}) ${G[order[i]].def} |`).j
   function promptBlock(p, plan) {
     if (!plan) return "";
     if (plan.biography) return biographyPrompt(p);
+    if (plan.works) return "Работай с каждым произведением отдельно, затем сопоставь по одному основанию. Не выдумывай строки отсутствующих произведений. Материал:\n" +
+      workBlock(plan.works.map(w => ({ ...w, text: w.text.slice(0, 4200) })));
+    if (["genre", "movement", "theory"].includes(p.type?.id)) return window.Subjects?.method?.(p) || "";
     const A = plan.analysis;
     const facts = A ? [
       A.first && `первая строка: «${short(A.first, 90)}»`, A.last && `последняя: «${short(A.last, 90)}»`,
@@ -755,6 +830,6 @@ ${facts.length ? `- Находки в тексте (${A.source}): ${facts.join("
 - Не повторяй форматы прошлых уроков: ${H.lastFormats(3).join(", ") || "—"}.`;
   }
 
-  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, authorOverview, biographySources, biographyMethod, biographyPrompt, biographyWorksheet, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
+  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, authorOverview, biographySources, biographyMethod, biographyPrompt, biographyWorksheet, workTitles, findWorks, comparisonWorksheet, overviewStep, overviewWorksheet, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
 })();
 window.Variety = Variety;

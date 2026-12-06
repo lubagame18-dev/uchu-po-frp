@@ -761,6 +761,32 @@ const Deck = (() => {
     return pairAnswers([...mid, ...hw, ...tail]);
   }
   function outline(md, p, type, o = opts()) {
+    if (p.plan?.works?.length) {
+      return [
+        { id: "works-title", on: true, kind: "title", title: p.topic, points: [`${p.grade} класс · Литература`] },
+        ...p.plan.works.flatMap((w, index) => {
+          const parts = w.text ? w.text.trim().split(/\n\s*\n/).flatMap(block => {
+            const lines = block.split("\n"), chunks = [];
+            for (let i = 0; i < lines.length; i += 12) chunks.push(lines.slice(i, i + 12).join("\n"));
+            return chunks;
+          }) : [];
+          return parts.length ? parts.map((quote, part) => ({
+            id: `work-${index}-${part}`, kind: "quote", on: true, title: `«${w.title}»${parts.length > 1 ? ` · ${part + 1}/${parts.length}` : ""}`,
+            quote, by: w.source || "", notes: w.url || ""
+          })) : [{ id: "missing-" + index, kind: "list", on: true, title: `«${w.title}»`, points: ["Подлинный текст требуется сверить по учебнику."] }];
+        }),
+        { id: "works-compare", on: true, kind: "list", title: "Сопоставляем произведения", points: ["Выберите общий признак.", "Найдите свидетельство в каждом тексте.", "Объясните одно сходство и одно различие."] }
+      ];
+    }
+    if (p.subject === "lit" && ["genre", "movement", "theory"].includes(type?.id) && window.Variety) {
+      return [
+        { id: "overview-title", on: true, kind: "title", title: p.topic, points: [`${p.grade} класс · Литература`] },
+        ...type.stages.map((title, i) => {
+          const task = Variety.overviewStep(type, title);
+          return task ? { id: "overview-" + i, on: true, kind: "list", title, points: [task] } : null;
+        }).filter(Boolean)
+      ];
+    }
     if ((p.plan?.biography || window.Variety?.authorOverview?.(p)) && window.Variety) {
       const bio = Variety.biographyMethod(p);
       const cards = [
@@ -1352,7 +1378,7 @@ ${JSON.stringify(payload).slice(0, 14000)}`;
   }
   async function build(md, p, type, { ai = false, signal, o = opts() } = {}) {
     let cards = outline(md, p, type, o);
-    if (ai && !p.plan?.biography && !window.Variety?.authorOverview?.(p)) { cards = await condenseAi(cards, p, o.amount, signal); cards = await aiMnemo(cards, p).catch(() => cards); cards = await aiScheme(cards, p).catch(() => cards); cards = await aiLit(cards, p, signal).catch(() => cards); cards = await aiWishes(cards, p, signal).catch(() => cards); }
+    if (ai && !["genre", "movement", "theory"].includes(type?.id) && !p.plan?.works && !p.plan?.biography && !window.Variety?.authorOverview?.(p)) { cards = await condenseAi(cards, p, o.amount, signal); cards = await aiMnemo(cards, p).catch(() => cards); cards = await aiScheme(cards, p).catch(() => cards); cards = await aiLit(cards, p, signal).catch(() => cards); cards = await aiWishes(cards, p, signal).catch(() => cards); }
     cards = await mediaFill(cards).catch(() => cards);
     cards = filterGenreTests(prune(cards), p);
     return { cards, md: toMarkdown(cards, p) };
