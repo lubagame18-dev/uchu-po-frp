@@ -2393,7 +2393,9 @@ async function checkWorkText(p, type) {
   const titles = Variety.workTitles(p.topic);
   if (titles.length > 1) {
     $("#createHint").textContent = "Ищу каждое произведение отдельно…";
-    const works = await Variety.findWorks(p);
+    const chosen = state.textChoice;
+    const savedWorks = chosen?.key === planKey(p) && chosen.mode === "works" ? chosen.works : null;
+    const works = savedWorks ? savedWorks.map(item => ({ ...item })) : await Variety.findWorks(p);
     $("#createHint").textContent = "";
     for (const item of works) {
       if (item.text) continue;
@@ -3059,7 +3061,8 @@ async function buildWithAi(L, p, type, formats) {
   if (window.Sync) Sync.inspect(L);
   state.gen = null; await saveLesson(L);
   if (state.lesson?.id === L.id) renderLesson();
-  if (p.subject === "lit" && !p.plan?.text && !L.sample && /«[^»]+»/.test(p.topic)) toast("Текст произведения не найден. Урок собран без цитат.", 8000);
+  const textStatus = lessonWorkStatus(L);
+  if (textStatus && !textStatus.found) toast(textStatus.works ? "Тексты произведений не найдены." : "Текст произведения не найден.", 8000);
   if (!lessonMaterialsNote && p.subject === "ru") toast("Совет: загрузите рабочие тетради в «Материалы» — задания будут браться из них.", 6000);
 }
 /* ---------- открытые образовательные источники ---------- */
@@ -3597,11 +3600,10 @@ function renderLesson() {
       finally { stop(); }
     };
   }
-  const P = L.params;
   $("#lessonTitle").hidden = false;
   const contentProblems = Object.values(L.contentCheck?.issues || {}).flat();
   const generationProblems = Object.values(L.generationWarnings || {});
-  $("#lessonTitle").innerHTML = `${contentProblems.length || generationProblems.length ? `<p class="need-text" role="status"><b>Материал сохранён как черновик.</b> ${esc([...new Set([...contentProblems,...generationProblems])].join(" "))}</p>` : ""}<h1>${esc(L.title)}</h1>${L.quiz?.url ? `<p class="quiz-attach">📱 <b>Интерактивный тест</b> · <a href="${esc(L.quiz.url)}" target="_blank" rel="noopener">открыть тест</a> <button type="button" class="btn sm ghost" id="btnQuizCopy">Скопировать ссылку</button></p>` : ""}${P.subject === "lit" && !L.planFull?.kit && !L.plan?.textSource && !L.sample ? `<p class="need-text">📖 <b>Текст произведения не найден</b> — урок собран по общему алгоритму. <button class="btn sm flame" id="btnAddText">Добавить текст</button></p>` : ""}`;
+  $("#lessonTitle").innerHTML = `${contentProblems.length || generationProblems.length ? `<p class="need-text" role="status"><b>Материал сохранён как черновик.</b> ${esc([...new Set([...contentProblems,...generationProblems])].join(" "))}</p>` : ""}<h1>${esc(L.title)}</h1>${L.quiz?.url ? `<p class="quiz-attach">📱 <b>Интерактивный тест</b> · <a href="${esc(L.quiz.url)}" target="_blank" rel="noopener">открыть тест</a> <button type="button" class="btn sm ghost" id="btnQuizCopy">Скопировать ссылку</button></p>` : ""}${workStatusBanner(lessonWorkStatus(L))}`;
   { const bv = $("#btnVerify"); if (bv) { const dev = !window.Access || !Access.commercial() || Access.isDev(); bv.hidden = !dev; } }
   { const bt = $("#btnAddText"); if (bt) bt.onclick = () => openAddText(L); }
   { const qb = $("#btnQuizCopy"); if (qb) qb.onclick = () => { navigator.clipboard?.writeText(state.lesson?.quiz?.url || "").then(() => toast("Ссылка на тест скопирована.")); }; }
@@ -3678,10 +3680,35 @@ function autoTheme(L, p) {
   if (ad && !L.slideAnim) L.slideAnim = { mode: ad.transition || "soft", cut: false, deco: true, ix: true, step: false };
 }
 /* Текст не найден: попросить помощи — поиск в Яндексе и Викитеке, вставка или файл, пересборка одной кнопкой */
+function lessonWorkStatus(L) {
+  const p = L.params || {};
+  const topic = p.topic || L.title || "";
+  if (p.subject !== "lit" || L.sample || L.planFull?.biography || ["movement", "genre", "theory"].includes(p.type?.id) ||
+      window.Variety?.authorOverview?.({ ...p, topic })) return null;
+  const titles = window.Variety?.workTitles?.(topic) || [];
+  const stored = L.planFull?.works || p.workTexts;
+  if (Array.isArray(stored) || titles.length > 1) {
+    const works = titles.length ? titles.map(title => stored?.find(w => w.title === title) || { title, text: "" }) : stored;
+    const missing = works.filter(w => !String(w.text || "").trim());
+    return missing.length ? { works, missing, found: works.length - missing.length } : null;
+  }
+  if (L.plan?.textSource || L.planFull?.textSource || L.planFull?.kit?.fragments?.length ||
+      L.planFull?.analysis?.stanzas?.length || (!titles.length && !Engine.authorOf(topic))) return null;
+  return { missing: [{ title: titles[0] || topic }], found: 0 };
+}
+function workStatusBanner(status) {
+  if (!status) return "";
+  const label = status.works
+    ? `Добавлено текстов: ${status.found} из ${status.works.length}. Не хватает: ${status.missing.map(w => `«${esc(w.title)}»`).join(", ")}.`
+    : "Текст произведения не найден";
+  return `<p class="need-text">📖 <b>${label}</b> <button type="button" class="btn sm flame" id="btnAddText">Добавить текст</button></p>`;
+}
 function openAddText(L) {
-  const P = L.params, work = (P.topic.match(/«([^»]+)»/) || [])[1] || P.topic, author = Engine.authorOf(P.topic) || "";
+  const P = L.params, status = lessonWorkStatus(L);
+  if (!status) return;
+  const work = status.missing[0].title, author = Engine.authorOf(P.topic) || "";
   const q = `${work} ${author}`.trim(), e = encodeURIComponent;
-  const m = openModal(`<div class="dialog wide"><div class="dlg-h"><h2>Добавить текст произведения</h2><button class="btn ghost x" data-close aria-label="Закрыть">×</button></div><div class="dlg-b">
+  const m = openModal(`<div class="dialog wide work-text-dialog"><div class="dlg-h"><h2>Добавить текст произведения</h2><button class="btn ghost x" data-close aria-label="Закрыть">×</button></div><div class="dlg-b">
     <p class="hint">Текст «${esc(work)}» не нашёлся. Добавьте его — урок станет точнее.</p>
     <ol class="at-steps"><li><b>Найдите текст</b> — одна кнопка:
       <div class="mat-row"><a class="btn sm teal" target="_blank" rel="noopener" href="https://yandex.ru/search/?text=${e(q + " текст читать полностью")}">🔎 Найти в Яндексе</a><a class="btn sm ghost" target="_blank" rel="noopener" href="https://ru.wikisource.org/w/index.php?search=${e(q)}">📚 Викитека</a><a class="btn sm ghost" target="_blank" rel="noopener" href="https://rusneb.ru/search/?q=${e(q)}">🏛 НЭБ</a></div></li>
@@ -3699,8 +3726,15 @@ function openAddText(L) {
     if ($("#wsPages") && worksheetPageLimit(P)) $("#wsPages").value = P.wsPages;
     state.stage = stageOfSubject(P.subject, P.grade).id;
     setSeg("segStage", state.stage); fillSubjects(state.stage); fillGrades(); $("#topic").value = state.topic;
-    state.textOverride = { text: t, source: "текст, добавленный учителем" };
-    state.textChoice = { key: planKey(P), mode: "text" };
+    const source = "текст, добавленный учителем";
+    if (status.works) {
+      state.textOverride = null;
+      state.textChoice = { key: planKey(P), mode: "works",
+        works: status.works.map(item => item.title === work ? { ...item, text: t, source } : item) };
+    } else {
+      state.textOverride = { text: t, source };
+      state.textChoice = { key: planKey(P), mode: "text" };
+    }
     const replacement = await createLesson();
     if (replacement?.id && await Store.get("lessons", replacement.id)) {
       try { await Store.del("lessons", L.id); if (window.Account) Account.remove(L.id); } catch { }
