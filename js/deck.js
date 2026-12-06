@@ -761,6 +761,19 @@ const Deck = (() => {
     return pairAnswers([...mid, ...hw, ...tail]);
   }
   function outline(md, p, type, o = opts()) {
+    if ((p.plan?.biography || window.Variety?.authorOverview?.(p)) && window.Variety) {
+      const bio = Variety.biographyMethod(p);
+      const cards = [
+        { id: "bio-title", on: true, kind: "title", title: p.topic, points: [`${p.grade} класс · Литература`],
+          ...(bio.author && o.images !== "none" ? { img: "search:" + encodeURIComponent(bio.author + " портрет"), acc: "right" } : {}) },
+        ...bio.stages.map((s, i) => ({
+          id: "bio-" + i, on: true, kind: i === 5 ? "hw" : "list", title: s.title,
+          points: i === 0 ? [bio.question, s.task] : i === 1 ? [...bio.facts, s.task] : i === 2 ? [bio.evidence, bio.sourceName ? "Источник: " + bio.sourceName : "", s.task].filter(Boolean) : [s.task],
+          notes: [s.result, i === 1 || i === 2 ? bio.reference : ""].filter(Boolean).join(" ")
+        }))
+      ];
+      return prune(cards);
+    }
     const lvl = levelOf(p), cfg = { ...o };
     // «Умный класс быстро решает»: на высоком уровне больше слайдов и практики; на слабом — короче и с опорой
     if (lvl === "high" && cfg.amount !== "detailed") cfg.amount = "detailed";
@@ -1339,7 +1352,7 @@ ${JSON.stringify(payload).slice(0, 14000)}`;
   }
   async function build(md, p, type, { ai = false, signal, o = opts() } = {}) {
     let cards = outline(md, p, type, o);
-    if (ai) { cards = await condenseAi(cards, p, o.amount, signal); cards = await aiMnemo(cards, p).catch(() => cards); cards = await aiScheme(cards, p).catch(() => cards); cards = await aiLit(cards, p, signal).catch(() => cards); cards = await aiWishes(cards, p, signal).catch(() => cards); }
+    if (ai && !p.plan?.biography && !window.Variety?.authorOverview?.(p)) { cards = await condenseAi(cards, p, o.amount, signal); cards = await aiMnemo(cards, p).catch(() => cards); cards = await aiScheme(cards, p).catch(() => cards); cards = await aiLit(cards, p, signal).catch(() => cards); cards = await aiWishes(cards, p, signal).catch(() => cards); }
     cards = await mediaFill(cards).catch(() => cards);
     cards = filterGenreTests(prune(cards), p);
     return { cards, md: toMarkdown(cards, p) };
