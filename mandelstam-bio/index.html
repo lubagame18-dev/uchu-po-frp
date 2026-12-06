@@ -1759,7 +1759,7 @@ function closeDialog(){if(typeof dialog.close==="function"&&dialog.open)dialog.c
 dialog.addEventListener("click",event=>{if(event.target===dialog)closeDialog()});
 dialog.addEventListener("close",()=>{document.body.classList.remove("modal-open");if(dialogOpener&&document.contains(dialogOpener))dialogOpener.focus()});
 dialog.addEventListener("cancel",()=>{document.body.classList.remove("modal-open")});
-dialogBody.addEventListener("click",event=>{
+dialog.addEventListener("click",event=>{
   const closer=event.target.closest("[data-close]");
   if(!closer)return;
   const goto=closer.getAttribute("data-goto");
