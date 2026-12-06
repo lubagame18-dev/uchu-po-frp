@@ -944,7 +944,7 @@ img{height:auto}
     <span class="chip-label">Читатель:</span>
     <b id="chipName">гость</b>
     <span class="progress-num" id="chipProgress" title="Выполнено заданий">0/7</span>
-    <button class="chip-btn" id="chipChange" type="button">Формуляр</button>
+    <button class="chip-btn" id="chipChange" type="button">Войти</button>
   </div>
 </header>
 
@@ -984,7 +984,7 @@ img{height:auto}
       <div class="entry-card paper torn">
         <span class="tape tape--tc" aria-hidden="true"></span>
         <div class="entry-intro">
-          <p class="formular-title">Формуляр читателя</p>
+          <p class="formular-title">Карточка ученика</p>
           <p class="form-note">Впишите фамилию, имя и класс. Ответы, черновики и карта слов сохранятся в этом браузере.</p>
         </div>
         <form class="formular" id="studentEntry" novalidate>
@@ -998,7 +998,7 @@ img{height:auto}
         </form>
         <div class="reader-card" id="readerCard">
           <div>
-            <p class="reader-label">Формуляр читателя</p>
+            <p class="reader-label">Карточка ученика</p>
             <p class="reader-name" id="readerName"></p>
             <p class="reader-meta"><span id="readerProgress">Выполнено 0 из 7 заданий</span></p>
           </div>
@@ -1981,7 +1981,7 @@ function guest(){
   document.body.classList.remove("has-profile");
   entryCard.classList.remove("is-reader");
   chipName.textContent="гость";
-  chipChange.textContent="Формуляр";
+  chipChange.textContent="Войти";
   const printStudent=$("printStudent");
   if(printStudent)printStudent.textContent="Ученик: не указан";
   syncTasks();syncConclusion();renderMap();
@@ -2060,7 +2060,7 @@ for(const form of taskForms){
   form.addEventListener("submit",event=>{
     event.preventDefault();
     if(!profile){
-      status.textContent="Сначала заполните формуляр в начале урока.";
+      status.textContent="Сначала заполните карточку ученика в начале урока.";
       status.className="status err";
       entryCard.scrollIntoView({behavior:"smooth",block:"center"});
       const field0=$("surname");if(field0)setTimeout(()=>field0.focus(),450);
@@ -2094,7 +2094,7 @@ if(conclusionForm&&conclusionInput){
   conclusionForm.addEventListener("submit",event=>{
     event.preventDefault();
     if(!profile){
-      conclusionStatus.textContent="Сначала заполните формуляр в начале урока.";
+      conclusionStatus.textContent="Сначала заполните карточку ученика в начале урока.";
       conclusionStatus.className="status err";
       entryCard.scrollIntoView({behavior:"smooth",block:"center"});
       return;
