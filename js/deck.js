@@ -370,14 +370,6 @@ const Deck = (() => {
     const available = () => L.filter(im => !used.has(im.img)).map(im => ({ ...im, url: im.img, cap: im.caption, artist: im.author, local: true }));
     const out = cards.map(c => {
       if (!c) return c;
-      /* v1.2: символический план — вместо FLUX реальная картинка урока из библиотеки;
-         нет подходящей — оставляем слайд чистым (пустой img не ставим). Карты не берём. */
-      if (!c.img && c.vp && vpSymbolic(c.vp)) {
-        const own = available().filter(im => !LIB_MAP_RE.test([im.title, im.caption, im.desc].join(" ")))[0];
-        if (!own) return c;
-        used.add(own.img);
-        return { ...c, img: own.img, cap: own.title, notes: [c.notes, own.caption && own.caption !== own.title ? own.caption + "." : "", credit(own)].filter(Boolean).join(" ") };
-      }
       if (!/^commons:/.test(String(c.img || "")) || /портрет|(?:^|[\s:])карт[аыу]?(?:\s|$)|\bmap\b/i.test(c.img)) return c;
       const im = window.Media?.pickBest?.(String(c.img).slice(8), available());
       if (!im) return c;
@@ -393,8 +385,7 @@ const Deck = (() => {
   }
   /* ---------- визуальные планы (js/visualplan.js): без модуля — прежнее поведение ----------
      План слайда: один объект/сцена, английский промпт без имён и текста, карты запрещены.
-     card.vp — план, card.img — запрос для автоподбора (search:/commons:/data:); flux — пусто
-     и card.vp.flow = "flux": картинку нарисует aiDeckPics по image_prompt. */
+     card.img — поисковый запрос (search:/commons:). */
   function vpPlanFor(p, slide) {
     const VP = window.VisualPlan;
     if (!VP || typeof VP.planForSlide !== "function") return null;
@@ -434,20 +425,16 @@ const Deck = (() => {
     } catch (e) { console.warn("visualplan", e); }
     return false;
   }
-  /* План для карточки. true — план/картинка поставлены (в т. ч. flux с пустым img). */
+  /* Используем точные названия произведений, персон и статей из визуального плана. */
   function vpFillCard(card, p) {
     const plan = vpPlanFor(p, vpSlideOf(card));
     if (!plan) return false;
     card.vp = plan;
-    /* v1.2: символический план — пустой img не ставим и FLUX не просим; реальную
-       библиотечную картинку урока подставит localImages(), иначе слайд — чистый текст. */
-    if (vpSymbolic(plan)) return true;
+    if (vpSymbolic(plan)) return false;
     const q = vpResolvePlan(plan);
-    if (!q || !q.value) { card.img = ""; return false; }
-    if (q.kind === "flux") { card.img = ""; card.vp.flow = "flux"; return true; }
-    card.img = q.kind === "search" ? "search:" + String(q.value)
-      : q.kind === "commons" ? "commons:" + String(q.value)
-        : String(q.value);
+    if (!q || !q.value || q.kind === "flux" || q.kind === "library") return false;
+    if (q.kind === "data") return true;
+    card.img = q.kind + ":" + String(q.value);
     return true;
   }
   /* Запрос карты для картинки запрещён правилом методиста: вместо карты — план без карт или пусто. */
@@ -466,7 +453,7 @@ const Deck = (() => {
     const work = (p.topic.match(/«([^»]+)»/) || [])[1] || "";
     const author = typeof Engine !== "undefined" && Engine.authorOf ? (Engine.authorOf(p.topic) || "") : "";
     const core = typeof Engine !== "undefined" ? Engine.core(p.topic) : p.topic;
-    const base = lit ? (work || author || p.topic) : core;
+
     /* где картинка уместна: тезисы, списки, цель, вывод. Схемы, алгоритмы, запоминалки, викторины,
        «план/маршрут» и приложения — рисуем текстом, без случайных фото. */
     const ON_ALL = new Set(["title", "cards", "list", "big", "steps", "concl"]);
@@ -476,7 +463,7 @@ const Deck = (() => {
       if (card.kind === "image" || card.kind === "art" || VERBATIM.has(card.kind)) continue;
       if (["scheme", "algo", "mnemo", "check", "quiz", "table", "appendix", "board", "glossary", "terms", "flip"].includes(card.kind)) { if (mode === "none") { card.img = ""; card.acc = undefined; } continue; }
       // «маршрут/план/схема/алгоритм/таблица» — рисуем текстом, без случайных фото
-      if (/схем|алгоритм|маршрут|план (урока|изучен)|таблиц|инфографик|викторин|проверь себя|план урока|рефлекс|домашн|итог/i.test(String(card.title || ""))) continue;
+      if (window.Media?.textSlide(card.title) || /алгоритм|викторин|проверь себя/i.test(String(card.title || ""))) continue;
       if (mode === "none") { card.img = ""; card.acc = undefined; continue; }
       if (card.img) continue;
       if (!(mode === "all" ? ON_ALL.has(card.kind) : ON_KEY.has(card.kind))) continue;
@@ -484,33 +471,18 @@ const Deck = (() => {
       const sur = author ? author.split(/\s|\./).filter(Boolean).pop() : "";
       const GENERIC_TITLE = /^(практика|упражнени|закреплени|самостоятельн|рефлекси|подвед|вывод|проверь|план|цель|повторени|итог|домашн|разминк|запомни|задани|ответ|схем|алгоритм|понят|пример|главное|словарь|лента времени|найди ошибку|как это объяснить|вопрос урока|причины и последствия|какие вопрос|проблемн|работаем|сделаем|узнаем|что дальше|новый материал)/i;
       /* для «Практика/Вывод/Работаем» берём конкретику из первого содержательного пункта, а не общий заголовок */
-      const concrete = GENERIC_TITLE.test(String(card.title || "")) ? String((card.points || []).find(x => String(x).length > 24) || "").replace(/[«»"]/g, "").slice(0, 90) : String(card.title || "");
+      const title = String(card.title || "");
+      if (card.kind !== "title" && GENERIC_TITLE.test(title)) continue;
       // литература: автор → произведение → иллюстрация → конкретика со слайда (герой или эпизод), а не название слайда
       const heroes = (p.plan?.kit?.heroes || p.plan?.analysis?.heroes || []).map(h => typeof h === "string" ? h : h?.name).filter(Boolean);
       const ctext = [card.title, card.lead, ...(card.points || [])].map(String).join(" ");
       const spec = lit ? (heroes.find(h => ctext.includes(String(h).split(/\s+/)[0])) || (card.fn && /^(Фрагмент|Часть)/.test(String(card.title || "")) ? String(card.title).replace(/^(Фрагмент|Часть)\s*\d+\.?\s*/, "").replace(/^«|…?»$/g, "") : "")) : "";
-      const qImg = (lit ? `${sur} ${work || p.topic} иллюстрация картина художника ${spec}` : `${concrete} ${base}`).replace(/\s+/g, " ").trim(); // литература: только иллюстрация художника к произведению
+      const qImg = (lit ? `«${work || p.topic}» ${sur} иллюстрация ${spec}` : (card.kind === "title" ? core : title)).replace(/\s+/g, " ").trim(); // литература: только иллюстрация художника к произведению
       /* Литература, МХК, ИЗО, музыка: берём только проверенную живопись/иллюстрацию (commons:),
          а не случайное фото. Нет подходящей картины/иллюстрации — слайд остаётся без картинки. */
       const artOnly = ["lit", "mhk", "izo", "mus"].includes(p.subject);
-      if (!vpFillCard(card, p)) card.img = artOnly ? `commons:${qImg}` : qImg;
+      if ((lit && spec) || !vpFillCard(card, p)) card.img = artOnly ? `commons:${qImg}` : qImg;
       card.acc = ++side % 2 ? "right" : "left";
-    }
-    /* мало картинок — добавляем на обложку и ключевые слайды, чтобы презентация не была «серой» */
-    if (mode === "all") {
-      let have = cards.filter(c => c.img && !VERBATIM.has(c.kind)).length;
-      if (have < 3) {
-        for (const cand of cards) {
-          if (have >= 3) break;
-          if (cand.img || !["title", "big", "cards", "list", "steps", "concl"].includes(cand.kind)) continue;
-          if (!vpFillCard(cand, p)) cand.img = cand.kind === "title" ? `${base} ${p.topic}` : `${String(cand.title || "").replace(/[«»"]/g, "")} ${base}`;
-          cand.acc = ++side % 2 ? "right" : "left"; if (cand.img) have++;
-        }
-      }
-    }
-    if (mode === "key" && !lit) {
-      const mot = cards.find(x => ["cards", "big"].includes(x.kind) && /начн|вспомн|задача/i.test(x.title || ""));
-      if (mot && !mot.img) { if (!vpFillCard(mot, p)) mot.img = core; mot.acc = "right"; }
     }
     return cards;
   }
@@ -556,8 +528,7 @@ const Deck = (() => {
         /* v1.2: у символического плана FLUX не просим — карточка остаётся без изображения */
         if (!vpSymbolic(plan)) {
           const q = vpResolvePlan(plan);
-          if (q && q.kind === "flux") card.vp.flow = "flux";
-          else if (q && q.value && !vpMapQuery(String(q.value))) card.img = q.kind === "search" ? "search:" + q.value : q.kind === "commons" ? "commons:" + q.value : String(q.value);
+          if (q?.value && ["search", "commons"].includes(q.kind) && !vpMapQuery(q.value)) card.img = q.kind + ":" + q.value;
         }
       }
     }
@@ -1387,14 +1358,14 @@ ${JSON.stringify(payload).slice(0, 14000)}`;
         <p class="hint">Поправьте заголовки, выключите лишнее, перетащите карточки.</p>
         <div class="deck-opts">
           <label class="sx-tl">Объём текста <select id="dkAmt">${Object.entries(AMOUNT).map(([k, v]) => `<option value="${k}" ${k === o.amount ? "selected" : ""}>${v.label}</option>`).join("")}</select></label>
-          <label class="sx-tl">Картинки (Яндекс) <select id="dkImg">${Object.entries(IMAGES).map(([k, v]) => `<option value="${k}" ${k === o.images ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+          <label class="sx-tl">Изображения <select id="dkImg">${Object.entries(IMAGES).map(([k, v]) => `<option value="${k}" ${k === o.images ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           <button class="btn sm ghost" id="dkRe" title="Заново составить план по конспекту с выбранными настройками">Составить план заново</button>
           <span class="small" id="dkCount"></span>
         </div>
         ${window.ThemeKit ? `<details class="dk-theme" open><summary><b>Оформление</b> — <span id="dkThName"></span></summary><div class="th-strip" id="dkThPrev" aria-label="Так будет выглядеть презентация"></div><div class="th-pick" id="dkTh"></div></details>` : ""}
         <ol class="deck-cards" id="dkList"></ol>
         <div class="mat-row"><button class="btn sm ghost" id="dkAdd">+ Карточка</button></div>
-        <div class="pk-foot"><button class="btn flame" id="dkBuild">Собрать презентацию</button>${window.UCHU?.configured?.() ? `<label class="check"><input type="checkbox" id="dkAi"> Сжать формулировки нейросетью (дословные блоки не трогает)</label>` : ""}<label class="check" title="Портрет писателя станет наклейкой: фон убирается, по контуру — белая обводка. Первый раз загружается модель (~40 МБ)."><input type="checkbox" id="dkCut" ${(() => { try { const v = localStorage.getItem("uchu:cutout"); return v ? v === "1" : !/Mobi|Android/i.test(navigator.userAgent); } catch { return true; } })() ? "checked" : ""}> Вырезать портреты (наклейка без фона)</label>${window.QuizLink ? `<label class="check" title="Создать отдельный интерактивный тест по теме; ссылка прикрепится к уроку, результаты — в кабинете"><input type="checkbox" id="dkQuiz" ${QuizLink.wanted() ? "checked" : ""}> 📱 Интерактивный тест</label>` : ""}<span class="small" id="dkMsg"></span></div>
+        <div class="pk-foot"><button class="btn flame" id="dkBuild">Собрать презентацию</button>${window.UCHU?.configured?.() ? `<label class="check"><input type="checkbox" id="dkAi"> Сжать формулировки нейросетью (дословные блоки не трогает)</label>` : ""}${window.QuizLink ? `<label class="check" title="Создать отдельный интерактивный тест по теме; ссылка прикрепится к уроку, результаты — в кабинете"><input type="checkbox" id="dkQuiz" ${QuizLink.wanted() ? "checked" : ""}> 📱 Интерактивный тест</label>` : ""}<span class="small" id="dkMsg"></span></div>
       </div></div>`);
     const list = $("#dkList", m);
     const draw = () => {
@@ -1484,9 +1455,7 @@ ${JSON.stringify(payload).slice(0, 14000)}`;
       $("#dkMsg", m).textContent = "Ищу чтение артистов и фрагменты фильмов…"; cards = await mediaFill(cards).catch(() => cards);
       L.deckOutline = cards;
       let md = toMarkdown(cards, p);
-      md = await Media.autoFill(md, null, { subject: p.subject, grade: p.grade, topic: p.topic }).catch(() => md);
-      try { localStorage.setItem("uchu:cutout", $("#dkCut", m)?.checked ? "1" : "0"); } catch { }
-      if (window.SlideEditor?.stickerize) md = await SlideEditor.stickerize(md, { onStep: t => { $("#dkMsg", m).textContent = t; } }).catch(() => md);
+      if (cur().images !== "none") md = await (window.SlideEditor ? SlideEditor.fillImages(md, { ...p, images: cur().images }) : Media.autoFill(md)).catch(() => md);
       if ($("#dkQuiz", m)?.checked && window.QuizLink) {
         $("#dkMsg", m).textContent = "Создаю интерактивный тест…";
         try { const qt = await QuizLink.createTest(p); if (qt) { const L0 = state.lesson; if (L0) { L0.quiz = qt; await saveLesson(L0); } if (QuizLink.slideFor) { const sm = await QuizLink.slideFor(p, qt); if (sm) md = md.replace(/\s+$/, "") + "\n\n" + sm; } toast("Тест готов: QR-слайд добавлен в презентацию, ссылка прикреплена к уроку.", 6000); } }

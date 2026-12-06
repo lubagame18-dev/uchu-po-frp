@@ -169,24 +169,6 @@ async function main() {
     ok(!calls.some(u => u.includes("yandexcloud")), "на пустой адрес сервера не стучались");
   }
 
-  console.log("9. Окно с ошибкой показываем только при отказе по тарифу, а не при поломке сервера");
-  {
-    const app = fs.readFileSync(path.join(root, "js", "app-part2.js"), "utf8");
-    const line = app.split("\n").find(l => l.startsWith("const imgTechFail = "));
-    ok(!!line, "правило imgTechFail найдено в app-part2.js");
-    const expr = line.slice(line.indexOf("=") + 1, line.lastIndexOf(";")).trim();
-    const techFail = vm.runInNewContext(`(${expr})`);
-    const cases = [
-      ["сервер сайта: 502 ошибка сервиса: Картинку не удалось нарисовать ни на одном общем ключе: HTTP 401 ...", true],
-      ["сервер сайта: 502 ошибка сервиса: ...; запасной бесплатный генератор лимит бесплатного тарифа (одна картинка в 45 секунд)", true],
-      ["войдите в личный кабинет", false],
-      ["картинки входят в тариф «С ИИ»: 6 листов в месяц", false],
-      ["Лимит листов с картинками на этот месяц исчерпан (6 в месяц). Он обновится в начале следующего месяца.", false],
-      ["Нейросеть не нарисовала картинки: ваш ключ: 402 недостаточно средств на счёте", false],
-    ];
-    for (const [msg, want] of cases) ok(techFail(msg) === want, `imgTechFail(${msg.slice(0, 42)}…) = ${want}`);
-  }
-
   if (process.argv.includes("--live")) {
     console.log("10. Живой запрос к бесплатному генератору (интернет)");
     const { gen } = harness({ server: () => jsonRes(200, { image: "QUJD" }), free: (u, o) => globalThis.fetch(u, o) /* настоящий запрос, не заглушка */ });

@@ -2391,9 +2391,9 @@ const Media = (() => {
     return { md: out, figs };
   }
   function figHtml(f, i) {
-    const o = f.o, q = o.q || (/^(search|commons):/.test(f.src) ? decodeURIComponent(f.src.replace(/^(search|commons):/, "")) : f.cap);
+    const o = f.o, q = o.q || (/^(search|commons):/.test(f.src) ? decodeQuery(f.src.replace(/^(search|commons):/, "")) : f.cap);
     const empty = /^(search|commons):/.test(f.src) || !f.src;
-    return `<figure class="pic${empty ? " empty" : ""}" contenteditable="false" data-i="${i}" data-src="${esc(f.src)}" data-q="${esc(q)}" data-z="${esc(o.z || "1")}" data-x="${esc(o.x || "50")}" data-y="${esc(o.y || "50")}" data-cap="${esc(f.cap)}"${o.px ? ` data-px="${esc(o.px)}" data-py="${esc(o.py)}" data-pw="${esc(o.pw)}"` : ""}>`
+    return `<figure class="pic${empty ? " empty" : ""}" contenteditable="false" data-i="${i}" data-src="${esc(f.src)}" data-q="${esc(q)}" data-z="${esc(o.z || "1")}" data-x="${esc(o.x || "50")}" data-y="${esc(o.y || "50")}" data-cap="${esc(f.cap)}" data-from="${esc(o.from || "")}" data-source="${esc(o.source || "")}" data-credit="${esc(o.credit || "")}"${o.px ? ` data-px="${esc(o.px)}" data-py="${esc(o.py)}" data-pw="${esc(o.pw)}"` : ""}>`
       + (empty ? (o.need ? `<div class="pic-empty need"><b>🖼 Картинку подобрать не удалось</b><span>${esc(o.need)}</span><span class="small">Нажмите, чтобы подобрать самим</span></div>` : `<div class="pic-empty"><b>Нет картинки</b><span>Нажмите, чтобы подобрать</span></div>`) : `<img alt="${esc(f.cap)}" crossorigin="anonymous" style="transform:scale(${+o.z || 1});object-position:${+o.x || 50}% ${+o.y || 50}%;transform-origin:${+o.x || 50}% ${+o.y || 50}%">`)
       + `<figcaption>${esc(f.cap)}</figcaption></figure>`;
   }
@@ -2461,7 +2461,7 @@ const Media = (() => {
     const u = URL.createObjectURL(blob); urlCache.set(id, u); return u;
   }
   function figToMd(fig) {
-    const o = { q: fig.dataset.q }; if (+fig.dataset.z !== 1) { o.z = fig.dataset.z; o.x = fig.dataset.x; o.y = fig.dataset.y; }
+    const o = { q: fig.dataset.q, from: fig.dataset.from, source: fig.dataset.source, credit: fig.dataset.credit }; if (+fig.dataset.z !== 1) { o.z = fig.dataset.z; o.x = fig.dataset.x; o.y = fig.dataset.y; }
     if (fig.dataset.px) { o.px = fig.dataset.px; o.py = fig.dataset.py; o.pw = fig.dataset.pw; } // v5: свободное положение картинки на слайде
     const src = fig.dataset.src || "search:" + (fig.dataset.q || "");
     return "\n\n" + mdImage(fig.dataset.cap, src, o) + "\n\n";
@@ -2469,7 +2469,7 @@ const Media = (() => {
 
   /* ---------- автоподбор ---------- */
   const W = "https://ru.wikipedia.org/w/api.php", C = "https://commons.wikimedia.org/w/api.php";
-  async function getJson(u) { const r = await fetch(u); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
+  async function getJson(u) { const r = await fetch(u, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
   /* v5: поиск картинок через Яндекс (Yandex Search API) — через прокси сайта (Яндекс-функция или свой сервер) */
   function proxyBase() { const b = (window.AI?.cfg?.().yandexFn || window.UCHU_SITE?.imageProxy || window.UCHU_SITE?.yandexFunction || "").replace(/\/+$/, ""); return b; }
   const proxyUrl = (route, qs) => { const b = proxyBase(); if (!b) return null; return /functions\.yandexcloud\.net/.test(b) ? `${b}?path=${encodeURIComponent(route)}&${qs}` : `${b}${route}?${qs}`; };
@@ -2494,7 +2494,7 @@ const Media = (() => {
   }
   /* Скачать картинку к себе (в память браузера), чтобы её можно было обрезать и выгрузить в PowerPoint/PDF */
   async function toBlob(url, proxyOnly = false) {
-    if (!proxyOnly) try { const r = await fetch(url, { mode: "cors" }); if (r.ok) { const b = await r.blob(); if (/^image\//.test(b.type)) return b; } } catch { }
+    if (!proxyOnly) try { const r = await fetch(url, { mode: "cors", signal: AbortSignal.timeout(6000) }); if (r.ok) { const b = await r.blob(); if (/^image\//.test(b.type)) return b; } } catch { }
     const u = proxyUrl("/img", `url=${encodeURIComponent(url)}`); if (!u) return null;
     try { const r = await fetch(u); if (r.ok) { const b = await r.blob(); if (/^image\//.test(b.type)) return b; } } catch { }
     return null;
@@ -2533,25 +2533,43 @@ const Media = (() => {
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 6);
   }
+  const EN_WIKI = "https://en.wikipedia.org/w/api.php";
+  const mediaApi = (host, params) => getJson(host + "?" + new URLSearchParams({ action: "query", format: "json", origin: "*", ...params }));
+  const pagesOf = json => Object.values(json.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+  const exactWikiQuery = query => String(query || "").replace(/(?:^|\s)(?:портрет|репродукция|картина|фотография|иллюстрация)(?=\s|$)/gi, " ").replace(/[«»"]/g, "").trim();
+  async function wikiImages(query, host) {
+    const title = exactWikiQuery(query);
+    if (!title) return [];
+    const props = { prop: "pageimages|pageprops", piprop: "name", pilicense: "free", ppprop: "disambiguation" };
+    try {
+      const exact = pagesOf(await mediaApi(host, { ...props, titles: title, redirects: "1" }))
+        .filter(page => !page.missing && !page.pageprops && page.pageimage);
+      const pages = exact.length ? exact : pagesOf(await mediaApi(host, {
+        ...props, generator: "search", gsrsearch: title, gsrnamespace: "0", gsrlimit: "4"
+      })).filter(page => !page.pageprops && page.pageimage);
+      if (!pages.length) return [];
+      const files = await mediaApi(C, { titles: pages.map(page => "File:" + page.pageimage).join("|"),
+        prop: "imageinfo", iiprop: commonsProps, iiurlwidth: "1280" });
+      const byFile = new Map(pagesOf(files).map(page => [page.title.replace(/^File:/, "").replace(/_/g, " "), commonsItem(page)]));
+      return pages.flatMap(page => {
+        const image = byFile.get(page.pageimage.replace(/_/g, " "));
+        return image ? [{ ...image, article: page.title, exact: exact.includes(page), src: host === W ? "Википедия (RU)" : "Wikipedia (EN)" }] : [];
+      });
+    } catch { return []; }
+  }
   async function search(query, limit = 12, opts = {}) {
-    const yq = String(query || "").trim(), useYa = opts.yandex !== false;
-    const mine = [...localPeople(yq), ...(/портрет/i.test(yq) ? [] : localLessons(yq))];
-    if (mine.length && /портрет/i.test(yq) && mine[0].local) return mine;
-    // картины и иллюстрации с автором и названием (Викисклад) — первыми, если запрос про иллюстрацию, картину или портрет
-    const art = /иллюстрац|картин|портрет|художник|живопис/i.test(yq) ? await commons(yq.replace(/иллюстрация|картина/gi, "").trim() + " иллюстрация", 6).catch(() => []) : [];
-    const ya = useYa ? await yandexSearch(yq, Math.max(limit, 16)) : [];
-    if (ya.length >= 4) return [...mine, ...art, ...ya].slice(0, Math.max(limit, 16));
-    const q = String(query || "").replace(/(?:(?<=[A-Za-z0-9_А-Яа-яЁё])(?![A-Za-z0-9_А-Яа-яЁё])|(?<![A-Za-z0-9_А-Яа-яЁё])(?=[A-Za-z0-9_А-Яа-яЁё]))(портрет|картина|фото|изображение)(?:(?<=[A-Za-z0-9_А-Яа-яЁё])(?![A-Za-z0-9_А-Яа-яЁё])|(?<![A-Za-z0-9_А-Яа-яЁё])(?=[A-Za-z0-9_А-Яа-яЁё]))/gi, "").replace(/\s+/g, " ").trim() || query;
-    const results = [];
-    try {
-      const j = await getJson(`${W}?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=pageimages&piprop=thumbnail|name&pithumbsize=1200`);
-      Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).forEach(p => { if (p.thumbnail?.source) results.push({ url: p.thumbnail.source, thumb: p.thumbnail.source.replace(/\/\d+px-/, "/320px-"), title: p.title, src: "Википедия" }); });
-    } catch { }
-    try {
-      const j = await getJson(`${C}?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(query)}&gsrlimit=${limit}&prop=imageinfo&iiprop=url|mime&iiurlwidth=1200`);
-      Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).forEach(p => { const ii = p.imageinfo?.[0]; if (ii && /jpe?g|png|webp/.test(ii.mime || "")) results.push({ url: ii.thumburl || ii.url, thumb: (ii.thumburl || ii.url).replace(/\/\d+px-/, "/320px-"), title: p.title.replace(/^Файл:|^File:/, "").replace(/\.[A-Za-z0-9_А-Яа-яЁё]+$/, ""), src: "Викисклад" }); });
-    } catch { }
-    const seen = new Set(); return [...mine, ...art, ...ya, ...results].filter(r => !seen.has(r.url) && seen.add(r.url)).slice(0, Math.max(limit, ya.length));
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const mine = [...localPeople(q), ...(/портрет/i.test(q) ? [] : localLessons(q))];
+    const sources = await Promise.all([
+      wikiImages(q, W), wikiImages(q, EN_WIKI), commons(q, Math.min(limit, 20)),
+      opts.yandex === false ? [] : yandexSearch(q, Math.max(limit, 16))
+    ]);
+    const seen = new Set();
+    return [...mine, ...sources.flat()].filter(r => {
+      const key = r.page || r.url;
+      return !seen.has(key) && seen.add(key);
+    }).slice(0, limit);
   }
   /* ---------- достоверность картинок: art- и map-интент ----------
      Картины и репродукции ищем только с проверкой подписи: в названии файла должна быть фамилия
@@ -2573,7 +2591,7 @@ const Media = (() => {
   const qNames = q => (String(q).match(/[А-ЯЁA-Z][а-яёa-z-]{2,}/g) || []).filter(w => !GENRE_STOP.test(w)).map(nrm).filter(w => w.length >= 4);
   function commonsOk(it, intent, q) {
     if (!it) return false;
-    const t = nrm([it.title, it.cap, it.artist].join(" "));
+    const t = nrm([it.title, it.file, it.cap, it.artist, it.description].join(" "));
     if (badPhoto(t, q)) return false;
     if (intent === "map") return MAP_OK.test(t);
     if (intent === "art") { // картина/иллюстрация: жанр искусства + имя из запроса, или два имени из запроса; не еда и не товары
@@ -2584,35 +2602,36 @@ const Media = (() => {
     if (intent === "scheme") return /схем|diagram|scheme|алгоритм|chart|graph|график|таблиц|инфографик/i.test(t);
     return true;
   }
-  const commonsQueries = (q, intent) => {
-    const out = [q];
-    const q2 = q.replace(/картина|репродукция|иллюстрация|пейзаж|натюрморт|портрет|работа|фото/gi, " ").replace(/\s+/g, " ").trim();
-    if (q2 && q2 !== q) out.push(intent === "map" ? `${q2} карта` : intent === "scheme" ? `${q2} схема diagram` : q2);
-    return out;
-  };
-  async function commonsBest(q, intent) {
-    for (const query of commonsQueries(q, intent)) {
-      const hits = await commons(query, 10, { intent });
-      const hit = pickBest(query, hits, null, intent, q);
-      if (hit) return hit;
-    }
-    return null;
-  }
-  /* Иллюстрации и картины с подписью: Викисклад хранит автора, название и дату — подпись берётся оттуда, а не придумывается */
   const strip = h => String(h || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const commonsProps = "url|mime|size|extmetadata";
+  const generatedImage = /ai[- ]generated|generative ai|stable diffusion|midjourney|dall[ -]?e|изображени[ея].{0,30}нейросеть|сгенерирован[ноа].{0,20}(?:ии|нейросет)/i;
+  const decorativeImage = /pictogram|placeholder|clip.?art|emoji|(?:^|[\s_-])icon(?:$|[\s_.-])|иконк|пиктограмм|клипарт|заглушк|водяной знак|watermark/i;
+  function commonsItem(pg) {
+    const ii = pg.imageinfo?.[0];
+    if (!ii || !/^image\/(?:jpeg|png|webp|svg\+xml)$/.test(ii.mime || "") || !ii.width || !ii.height ||
+        Math.max(ii.width, ii.height) < 640 || Math.min(ii.width, ii.height) < 320 ||
+        Math.max(ii.width / ii.height, ii.height / ii.width) > 4) return null;
+    const md = ii.extmetadata || {};
+    const license = strip(md.LicenseShortName?.value);
+    const description = strip(md.ImageDescription?.value).slice(0, 360);
+    const file = pg.title.replace(/^(Файл|File):/, "").replace(/\.[a-z]+$/i, "").replace(/_/g, " ");
+    if (!license || !ii.descriptionurl || generatedImage.test([file, description, md.Categories?.value].join(" "))) return null;
+    const name = (strip(md.ObjectName?.value) || file).slice(0, 140);
+    if (/обложка учебника|книжная обложка|book cover|stock photo|скриншот|screenshot|collage|коллаж/i.test(file)) return null;
+    const artist = strip(md.Artist?.value).replace(/^(Автор|Author)\s*:?\s*/i, "").slice(0, 100);
+    const year = (strip(md.DateTimeOriginal?.value).match(/\b(?:1[0-9]|20)\d{2}\b/) || [])[0];
+    const url = ii.width > 1280 || ii.mime === "image/svg+xml" ? ii.thumburl : ii.url;
+    if (!url || (ii.mime === "image/svg+xml" && !ii.thumburl)) return null;
+    const author = /^(?:unknown|неизвест)/i.test(artist) ? "" : artist;
+    return { url, thumb: url.replace(/\/\d+px-/, "/320px-"), title: name, file, description, artist: author, license,
+      cap: [author, name, year].filter(Boolean).join(" · "), src: "Викисклад", page: ii.descriptionurl,
+      width: ii.width, height: ii.height };
+  }
   async function commons(query, limit = 8, opts = {}) {
     try {
-      const j = await getJson(`${C}?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(query)}&gsrlimit=${limit}&prop=imageinfo&iiprop=url|mime|extmetadata&iiurlwidth=1600`);
-      return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).map(pg => {
-        const ii = pg.imageinfo?.[0]; if (!ii || !/jpe?g|png|webp/.test(ii.mime || "")) return null;
-        const md = ii.extmetadata || {};
-        const artist = strip(md.Artist?.value).replace(/^(Автор|Author)\s*:?\s*/i, "").slice(0, 80);
-        const name = strip(md.ObjectName?.value || pg.title.replace(/^(Файл|File):/, "").replace(/\.[a-z]+$/i, "")).slice(0, 120);
-        const year = (strip(md.DateTimeOriginal?.value).match(/1[5-9]\d\d|20[0-2]\d/) || [])[0] || "";
-        if (!artist || /unknown|неизвест/i.test(artist)) return null; // без автора подпись не ставим — такую картинку не берём
-        return { url: ii.thumburl || ii.url, thumb: (ii.thumburl || ii.url).replace(/\/\d+px-/, "/320px-"), title: name, artist, year, cap: `${artist}. «${name.replace(/[«»]/g, "")}»${year ? ", " + year : ""}`, src: "Викисклад", page: ii.descriptionurl };
-      }).filter(Boolean).filter(it => !opts.intent || commonsOk(it, opts.intent, query))
-        .filter(it => !badPhoto([it.title, it.cap, it.artist].join(" "), query));
+      const j = await mediaApi(C, { generator: "search", gsrnamespace: "6", gsrsearch: query, gsrlimit: limit,
+        prop: "imageinfo", iiprop: commonsProps, iiurlwidth: "1280" });
+      return pagesOf(j).map(commonsItem).filter(it => it && (!opts.intent || commonsOk(it, opts.intent, query)));
     } catch { return []; }
   }
   /* Выбор картинки: самая популярная (выше в выдаче) из тех, что подходят по названию и подписи;
@@ -2621,7 +2640,7 @@ const Media = (() => {
   const TEXTY = /презентац|слайд|плакат|правил|таблиц|схем|кроссворд|тест\b|ответ|цитат|надпис|текст|открытк|рамк|шаблон|фон для|обои|демотиватор|мем\b|конспект|урок\b|памятк|ребус|раскраск|скачать|pptx?|docx?|pdf/i;
   const imageWords = value => nrm(value).match(/[\p{L}\p{N}]+/gu) || [];
   const imageStem = word => word.length < 5 ? word : word.slice(0, Math.min(7, word.length - 1));
-  const imageTitle = item => [item.title, item.cap, item.artist].filter(Boolean).join(" ");
+  const imageTitle = item => [item.title, item.article, item.file, item.cap, item.artist].filter(Boolean).join(" ");
   const hasImageTerm = (term, text) => {
     const words = imageWords(text);
     return imageWords(term).every(word => words.some(candidate => word.length < 5 ? candidate === word : candidate.startsWith(imageStem(word))));
@@ -2642,139 +2661,110 @@ const Media = (() => {
     const entries = items.map((item, i) => {
       const title = imageTitle(item);
       const ours = curated(item);
-      if (!title || item.noTitle || (!intent && !ours && TEXTY.test(title)) || badPhoto(title, subjectQuery)) return null;
-      if (intent && !ours && !commonsOk(item, intent, subjectQuery)) return null;
+      if (!title || item.noTitle || generatedImage.test(title) || decorativeImage.test([item.file, item.title].join(" ")) ||
+          (!ours && intent !== "scheme" && TEXTY.test(title)) || badPhoto(title, subjectQuery)) return null;
+      if (intent && !ours && !commonsOk(item, intent, subjectQuery) &&
+          !(item.exact && intent === "art" && /портрет/i.test(subjectQuery))) return null;
       /* Своя база и библиотека урока уже подобраны по теме и подписи — не требуем от них
          совпадения всех слов запроса: иначе «Плодовое тело гриба» из библиотеки отбрасывалось.
          Но совсем без совпадения по теме свою картинку тоже не ставим. */
       const named = leadNames.some(name => hasImageTerm(name, title));
-      if (!ours && required.some(term => !hasImageTerm(term, title))) return null;
-      if (leadNames.length && !(named || ours)) return null;
+      if (required.some(term => !hasImageTerm(term, title))) return null;
+      if (leadNames.length && !required.length && !named && !item.exact) return null;
       const hits = words.filter(word => hasImageTerm(word, title)).length;
-      if (!ours && !required.length && hits < (words.length > 2 ? 2 : 1) && !leadNames.length) return null;
+      if (!item.exact && !required.length && hits < Math.min(2, words.length) && !named) return null;
+      if (!words.length && !required.length && !item.exact) return null;
       if (ours && words.length && !named && !required.some(term => hasImageTerm(term, title)) && !hits) return null;
-      return { item, score: hits * 2 + (item.cap ? 0.4 : 0) + (ours ? 1.2 : 0) - i * 0.05 };
+      return { item, score: hits * 2 + (item.exact ? 5 : 0) + (ours ? 3 : 0) + (item.license ? 1 : 0) - i * 0.05 };
     }).filter(Boolean).sort((a, b) => b.score - a.score);
     return entries[0]?.item || null;
   }
+  const visualSvgPrefix = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" fill="none">' +
+    '<rect x="0" y="0" width="800" height="600" fill="#F8FAFC"');
+  function obsoleteVisual(src, caption = "", opts) {
+    return !!src && (src.startsWith(visualSvgPrefix) || parseOpts(opts).fallback === "1" ||
+      /иллюстрация \(нейросеть\)$/i.test(caption));
+  }
   function retryImage(src, opts) {
-    if (!src.startsWith("data:image/svg+xml")) return src;
-    const meta = parseOpts(opts);
-    const prefix = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" fill="none">' +
-      '<rect x="0" y="0" width="800" height="600" fill="#F8FAFC"';
-    if (meta.fallback !== "1" && !(meta.q && src.startsWith("data:image/svg+xml;charset=utf-8," + encodeURIComponent(prefix)))) return src;
-    return "search:" + encodeURIComponent(meta.q || "");
+    return obsoleteVisual(src, "", opts) ? "search:" + encodeURIComponent(parseOpts(opts).q || "") : src;
   }
-  async function autoFill(md, onProgress, ctx = {}) {
-    // викторина, выбор ответа, самопроверка, справка и «Ответы» картинок не получают: вместо заглушки, вылезающей за рамку, токен просто убираем
-    md = md.replace(RE, (match, caption, src, options, index, source) => {
-      const query = retryImage(src, options);
-      if (!/^(search|commons):/.test(query)) return match;
-      const slide = slideOf(source, index);
-      if (/"(quiz|choice|odd|selfcheck|appendix)"\s*:|"kind"\s*:\s*"(ref|check|choice|selfcheck|quiz)"/.test(slide)) return "";
-      if (query === src) return match;
-      const { fallback, ...meta } = parseOpts(options);
-      return mdImage(caption, query, meta);
+  const textSlide = title => /^(?:план урока|маршрут урока|домашнее задание|рефлексия|итоги? урока|цель урока|условные обозначения)(?:$|[\s:—–.!])/i
+    .test(String(title || "").replace(/^[^\p{L}\p{N}]+/u, "").trim());
+  const imageOptions = (hit, query) => ({ q: query, from: hit.src, source: hit.page?.replace(/\)/g, "%29"), credit: hit.credit || [hit.artist, hit.license].filter(Boolean).join(" · ") });
+  const imageIdentity = hit => hit.page || hit.url;
+  async function findIllustration(query, opts = {}) {
+    const { intent = artIntent(query), must, subjectQuery = query, used = new Set(), local = [] } = opts;
+    const available = hits => hits.filter(hit => !used.has(imageIdentity(hit)));
+    const curated = pickBest(query, available([...local, ...localPeople(query), ...localLessons(query)]), must, intent, subjectQuery);
+    if (curated) return { hit: curated, src: curated.url };
+    const candidates = available(await search(query, 24, { yandex: false })).filter(hit => !hit.local);
+    while (candidates.length) {
+      const hit = pickBest(query, candidates, must, intent, subjectQuery);
+      if (!hit) break;
+      candidates.splice(candidates.indexOf(hit), 1);
+      const blob = await toBlob(hit.url);
+      if (!blob?.size) continue;
+      if (typeof createImageBitmap === "function") {
+        try {
+          const image = await createImageBitmap(blob);
+          const valid = Math.min(image.width, image.height) >= 300;
+          image.close();
+          if (!valid) continue;
+        } catch { continue; }
+      }
+      try {
+        const id = "img-" + uid();
+        await Store.put("images", id, blob);
+        return { hit, src: "idb:" + id };
+      } catch { continue; }
+    }
+    return null;
+  }
+  async function autoFill(md, onProgress) {
+    const todo = [...md.matchAll(RE)].filter(m => /^(search|commons):/.test(m[2]));
+    const used = new Set([...md.matchAll(RE)].filter(m => !/^(search|commons):/.test(m[2]))
+      .map(m => parseOpts(m[3]).source || m[2]));
+    const requests = todo.map(m => {
+      const q = decodeQuery(m[2].replace(/^(search|commons):/, ""));
+      const slide = slideOf(md, m.index);
+      const title = slide.match(/^#{1,2}\s+(.+)$/m)?.[1];
+      if (!q || textSlide(title) || /"(quiz|choice|odd|selfcheck)"\s*:|"kind"\s*:\s*"(ref|check|choice|selfcheck|quiz|hw)"/.test(slide)) return null;
+      return { q, intent: artIntent(q) };
     });
-    // commons: — картина/иллюстрация с подписью (художник, название, год). Для art/map-интента —
-    // строгая проверка подписи и второй запрос; если не подтвердилось, остаётся место «подберите репродукцию».
-    for (const m of [...md.matchAll(RE)].filter(m => m[2].startsWith("commons:"))) {
-      const q = decodeURIComponent(m[2].slice(8)).trim();
-      const intent = artIntent(q);
-      /* Сначала своя база сайта: портреты писателей и деятелей, иллюстрации уроков.
-         Для «commons:портрет»/«commons:картина» она даёт настоящую подобранную фотографию
-         сразу и без интернета, а Викисклад — только запасной вариант. */
-      const curatedHit = pickBest(q, [...localPeople(q), ...localLessons(q)], null, intent, q);
-      const hit = curatedHit || (intent ? await commonsBest(q, intent) : pickBest(q, await commons(q, 8)));
-      let rep = null;
-      if (hit) {
-        const b = await toBlob(hit.url); let src = hit.url;
-        if (b) { const id = "img-" + uid(); await Store.put("images", id, b); src = "idb:" + id; }
-        const cap = hit.cap || hit.title || m[1] || "";
-        const from = curatedHit ? (hit.src || "База сайта") : "Викисклад";
-        rep = mdImage(cap, src, { ...parseOpts(m[3]), q, from });
-      }
-      else if (intent) {
-        rep = mdImage(m[1], m[2], { ...parseOpts(m[3]), q, need: "Подходящее изображение не найдено. Нажмите, чтобы выбрать вручную." });
-      }
-      else rep = mdImage(m[1], "search:" + encodeURIComponent(q), { ...parseOpts(m[3]), q });
-      md = md.replace(m[0], rep);
-    }
-    const todo = [...md.matchAll(RE)].filter(m => m[2].startsWith("search:") && m[2].slice(7).trim());
-    let out = md, done = 0;
-    const plan = await planImages(md, todo, ctx).catch(e => { console.warn("planImages", e); return []; });
-    const usedUrl = new Set(), fresh = list => list.filter(x => !usedUrl.has(x.url)); // одна и та же картинка не повторяется на разных слайдах
+    let cursor = 0, out = "";
     for (const [k, m] of todo.entries()) {
-      const P = plan[k] || {}, q0 = decodeURIComponent(m[2].slice(7)), q = P.query || q0;
-      const intent0 = artIntent(q0); // art/map-интент: проверяем, что пришла картина/карта, а не случайное фото
-      const queries = [...new Set([q, P.alt, !P.strict ? q0 : ""].filter(Boolean))];
-      let found = /портрет/i.test(q0) ? pickBest(q0, fresh(localPeople(q0)), null, intent0) : null;
-      for (const query of found ? [] : queries) {
-        if (P.must?.includes("\u0000")) break;
-        found = pickBest(query, fresh(await search(query, 12, { yandex: false })), P.must, intent0, q0);
-        if (!found && proxyBase() && !intent0) {
-          found = pickBest(query, fresh(await yandexSearch(query)), P.must, intent0, q0);
+      out += md.slice(cursor, m.index);
+      cursor = m.index + m[0].length;
+      const req = requests[k];
+      if (req) {
+        const { q, intent } = req;
+        const clean = q.replace(/(?:^|\s)(?:художника?|историческая|репродукция)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+        for (const query of new Set([clean || q, exactWikiQuery(clean)])) {
+          if (!query) continue;
+          const selected = await findIllustration(query, { used, intent, subjectQuery: q });
+          if (!selected) continue;
+          used.add(imageIdentity(selected.hit));
+          out += mdImage(selected.hit.cap || selected.hit.title, selected.src, { ...parseOpts(m[3]), need: "", ...imageOptions(selected.hit, query) });
+          break;
         }
-        if (found) break;
       }
-      if (found) usedUrl.add(found.url);
-      else out = out.replace(m[0], mdImage(m[1], m[2], { ...parseOpts(m[3]), q: q0, need: "Подходящее изображение не найдено. Нажмите, чтобы выбрать вручную." }));
-      if (found) { const b = await toBlob(found.url); let src = found.url; if (b) { const id = "img-" + uid(); await Store.put("images", id, b); src = "idb:" + id; } out = out.replace(m[0], mdImage(found.cap || found.title || m[1], src, { ...parseOpts(m[3]), q, from: found.src })); }
-      onProgress && onProgress(++done, todo.length);
+      onProgress?.(k + 1, todo.length);
     }
-    return out;
+    return out + md.slice(cursor);
   }
-  /* Умный подбор: для каждого слайда — его этап и главное ключевое слово; ищем строго по нему,
-     найденную картинку проверяем по названию и описанию. С нейросетью — она выбирает слово сама. */
-  const STOPW = new Set("язык языка русский литература урок урока тема темы правило правила предложение предложения слово слова определение определения оборот оборота причастие причастный причастного деепричастие член члены члена задание задания упражнение текст текста пример примеры вопрос вопросы ответ ответы алгоритм схема таблица класс классе учебник работа ученики учитель иллюстрация картина портрет обособление обособленные обособленный знаки знак запятая запятые препинания сегодня рефлексия мотивация закрепление домашнее итог вывод выводы цель часть части автор стихотворение произведение герой героя".split(" "));
-  function slideOf(md, idx) { const a = md.lastIndexOf("\n---\n", idx), b = md.indexOf("\n---\n", idx); return md.slice(a < 0 ? 0 : a, b < 0 ? md.length : b); }
-  function guessKey(slide, q, subject) {
-    if (/портрет|иллюстрац|картин|«/.test(q) || /^[А-ЯЁ]\.\s?[А-ЯЁ]?/.test(q)) return { query: q, must: null }; // портрет, произведение — как есть (там своя проверка по фамилии)
-    const txt = slide.replace(/!\[[^\]]*\]\([^)]*\)|<!-{2}[\s\S]*?-{2}>|[#*_>`|\-]/g, " ");
-    // главное слово — из примера на слайде (а если его нет — из первого примера урока), а не из термина
-    const quoted = (txt.match(/«[^»]{6,120}»/g) || []).join(" ");
-    if (!quoted && subject === "lit") return { query: q, must: null };
-    if (!quoted) return { query: q, must: ["\u0000"], strict: true }; // нечего искать — место остаётся для ручного выбора
-    const words = (quoted.toLowerCase().match(/[а-яё]{4,}/g) || []).filter(w => !STOPW.has(w) && !/(ть|ться|ешь|ет|ут|ют|ит|ат|ят|ал|ала|ли|ый|ий|ой|ая|ое|ее|ые|ие|ого|ему|ыми|ими|ом|ем|ся|ась|ось)$/.test(w));
-    const freq = {}; words.forEach(w => freq[w] = (freq[w] || 0) + 1);
-    const key = Object.keys(freq).sort((a, b) => freq[b] - freq[a] || b.length - a.length)[0];
-    return key ? { query: key, must: [key], strict: true } : { query: q, must: null };
+  function decodeQuery(q) {
+    try { return decodeURIComponent(q).trim(); } catch { return q.trim(); }
   }
-  async function planImages(md, todo, ctx = {}) {
-    if (!todo.length) return [];
-    const slides = todo.map(m => slideOf(md, m.index).replace(/\s+/g, " ").trim().slice(0, 500));
-    const base = todo.map((m, i) => guessKey(slides[i], decodeURIComponent(m[2].slice(7)), ctx.subject));
-    const aiOk = window.AI?.configured?.() && (!window.Access || Access.aiAllowed());
-    const ctxLine = `Предмет: ${window.Subjects?.name?.(ctx.subject) || ctx.subject || ""}. Класс: ${ctx.grade || ""}. Тема урока: «${ctx.topic || ""}».${ctx.goal ? " Цель урока: " + String(ctx.goal).slice(0, 200) + "." : ""}`;
-    if (!aiOk) return base;
-    const prompt = `Подбираешь картинки к слайдам школьного урока. ${ctxLine}
-Для каждого слайда: определи этап урока, главную мысль и КОНКРЕТНЫЙ ОБЪЕКТ/явление/действие, которое можно сфотографировать или нарисовать, и короткий поисковый запрос по-русски (2–4 слова) строго по этому объекту.
-Правила:
-- Запрос всегда содержит КОНКРЕТИКУ темы: название объекта, органа, вещества, прибора, героя, сцены. Нельзя писать просто «биология», «строение», «схема», «урок», «тема», «вывод».
-- Биология: объекты называй точно (например, тема «Грибы» → «плодовое тело гриба», «мицелий гифы», «шляпка и ножка гриба», «грибница»; тема «Клетка» → «строение растительной клетки органеллы»). Никаких чужих органов (позвоночник, скелет), если они не в теме.
-- Химия/физика: вещество, прибор, опыт, явление; география: место, объект, карта; история: событие, личность, картина/фото эпохи.
-- Литература: НЕ «автор произведения», а полные имя и фамилия автора + «портрет»; для иллюстрации — фамилия автора + название произведения + «иллюстрация» + конкретный герой/сцена с слайда. Название не понимай буквально (Бульба — герой, а не картофель).
-- Русский язык: предмет/действие из примера на слайде, не термин.
-- must — 1–2 обязательных слова или коротких названия. Например, для «плодовое тело гриба шампиньона» верни ["шампиньон", "плодовое тело"]. Оба признака должны быть в подписи. Если подходящий объект найти невозможно, верни skip: true.
-- Картинка должна быть яркой, чёткой, по возможности горизонтальной, без текста, водяных знаков и коллажей. Не проси плакаты, мемы, скриншоты и обложки учебников.
-- alt — запасной запрос (другая формулировка того же объекта), если по основному ничего не найдётся.
-${slides.map((s, i) => `Слайд ${i + 1}: ${s}`).join("\n")}
-Ответ — ТОЛЬКО JSON-массив: [{"n":1,"stage":"этап","keyword":"объект","query":"запрос","alt":"запасной запрос","must":["обязательное слово"],"skip":false}]`;
-    try {
-      const { text } = await window.AI.sample(prompt, { modelTier: "quick", noRules: true });
-      const arr = JSON.parse((String(text).match(/\[[\s\S]*\]/) || ["[]"])[0]);
-      return base.map((b, i) => { const a = arr.find(x => +x?.n === i + 1); if (a?.skip) return { ...b, must: ["\u0000"], strict: true }; if (!a?.query) return b; const q0 = decodeURIComponent(todo[i][2].slice(7)); const keep = /портрет|«/.test(q0);
-        // иллюстрация к произведению: автор и название из исходного запроса остаются в начале, нейросеть добавляет конкретику (герой, сцена)
-        if (/иллюстрац/.test(q0)) { const head = q0.replace(/\s*(иллюстрац[а-яё]*|картин[а-яё]*|художник[а-яё]*).*$/i, "").trim(); let aq = String(a.query).replace(/[«»"]/g, ""); for (const w of head.split(/\s+/)) if (w.length > 2 && !aq.toLowerCase().includes(w.toLowerCase())) aq = w + " " + aq; if (!/иллюстрац|картин/i.test(aq)) aq += " иллюстрация"; return { query: aq.replace(/\s+/g, " ").trim().slice(0, 100), must: head.split(/\s+/).filter(w => w.length > 3).slice(0, 2), stage: a.stage }; }
-        const must = [].concat(a.must || a.keyword || []).map(String).filter(Boolean).slice(0, 3);
-        return { query: keep ? b.query : String(a.query).slice(0, 80), alt: a.alt ? String(a.alt).slice(0, 80) : "", must, stage: a.stage }; });
-    } catch { return base; }
+  function slideOf(md, idx) {
+    const a = md.lastIndexOf("\n---\n", idx), b = md.indexOf("\n---\n", idx);
+    return md.slice(a < 0 ? 0 : a, b < 0 ? md.length : b);
   }
   const yandexUrl = q => `https://yandex.ru/images/search?text=${encodeURIComponent(q)}`;
 
   /* ---------- окно подбора ---------- */
   function openPicker(fig, onSave) {
-    const st = { src: fig.dataset.src.startsWith("search:") ? "" : fig.dataset.src, blob: null, z: +fig.dataset.z || 1, x: +fig.dataset.x || 50, y: +fig.dataset.y || 50, cap: fig.dataset.cap || "", q: fig.dataset.q || fig.dataset.cap || "" };
+    const st = { src: fig.dataset.src.startsWith("search:") ? "" : fig.dataset.src, blob: null, z: +fig.dataset.z || 1, x: +fig.dataset.x || 50, y: +fig.dataset.y || 50, cap: fig.dataset.cap || "", q: fig.dataset.q || fig.dataset.cap || "", info: { from: fig.dataset.from, source: fig.dataset.source, credit: fig.dataset.credit } };
     const m = openModal(`<div class="dialog"><div class="dlg-h"><h2>Картинка для слайда</h2><button class="btn ghost x" data-close aria-label="Закрыть">×</button></div>
     <div class="dlg-b picker">
       <div class="pk-left">
@@ -2803,27 +2793,29 @@ ${slides.map((s, i) => `Слайд ${i + 1}: ${s}`).join("\n")}
       if (u) { img.src = u; img.hidden = false; $("#pkPh", m).hidden = true; apply(); }
     };
     show();
-    const setBlob = (b) => { st.blob = b; st.src = ""; st.z = 1; st.x = 50; st.y = 50; $("#pkZoom", m).value = 1; show(); };
+    const setBlob = (b, keepSource = false) => { if (!keepSource) st.info = {}; st.blob = b; st.src = ""; st.z = 1; st.x = 50; st.y = 50; $("#pkZoom", m).value = 1; show(); };
     $("#pkZoom", m).oninput = e => { st.z = +e.target.value; apply(); };
     $("#pkCenter", m).onclick = () => { st.x = 50; st.y = 50; apply(); };
     let drag = null;
     frame.addEventListener("pointerdown", e => { if (img.hidden) return; drag = { x: e.clientX, y: e.clientY, sx: st.x, sy: st.y }; frame.setPointerCapture(e.pointerId); });
     frame.addEventListener("pointermove", e => { if (!drag) return; const r = frame.getBoundingClientRect(); st.x = Math.max(0, Math.min(100, drag.sx - (e.clientX - drag.x) / r.width * 100 / st.z * 2)); st.y = Math.max(0, Math.min(100, drag.sy - (e.clientY - drag.y) / r.height * 100 / st.z * 2)); apply(); });
     frame.addEventListener("pointerup", () => (drag = null));
-    const onPaste = e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/")); if (it) { e.preventDefault(); setBlob(it.getAsFile()); msg.textContent = "Картинка вставлена."; } else if (e.clipboardData?.getData("text")?.match(/^https?:\/\/\S+\.(jpe?g|png|webp)/i)) { st.src = e.clipboardData.getData("text").trim(); st.blob = null; show(); } };
+    const onPaste = e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/")); if (it) { e.preventDefault(); setBlob(it.getAsFile()); msg.textContent = "Картинка вставлена."; } else if (e.clipboardData?.getData("text")?.match(/^https?:\/\/\S+\.(jpe?g|png|webp)/i)) { st.src = e.clipboardData.getData("text").trim(); st.info = {}; st.blob = null; show(); } };
     m.addEventListener("paste", onPaste);
     $("#pkFile", m).onchange = e => { const f = e.target.files[0]; if (f) setBlob(f); };
     const find = async () => {
       const q = $("#pkQ", m).value.trim(); if (!q) return; st.q = q; $("#pkYa", m).href = yandexUrl(q);
       const grid = $("#pkGrid", m); grid.innerHTML = `<p class="hint">Ищу…</p>`;
       const res = await search(q, 30);
-      const note = $("#pkSrcNote", m); if (note) note.textContent = yandexState === "ok" ? "Картинки — из Яндекс Картинок. Щёлкните по подходящей, затем обрежьте и нажмите «Вставить»." : `Яндекс: ${yandexState || "нет ответа"}. Показаны картинки Википедии и Викисклада; можно открыть Яндекс Картинки и вставить картинку через Ctrl+V.`;
+      if (st.q !== q || !m.isConnected) return;
+      const note = $("#pkSrcNote", m); if (note) note.textContent = "База сайта, Википедия, Викисклад и Яндекс Картинки. Выберите изображение и нажмите «Вставить».";
       grid.innerHTML = res.length ? res.map((r, i) => `<button class="pk-th" data-i="${i}" title="${esc(r.cap || r.title)} · ${r.src}">${r.cap ? `<span class="pk-cap">с подписью</span>` : ""}<img src="${esc(r.thumb)}" alt="${esc(r.title)}" loading="lazy"></button>`).join("") : `<p class="hint">Ничего не нашлось. Откройте Яндекс Картинки.</p>`;
       $$(".pk-th", grid).forEach(b => b.onclick = async () => {
         const r = res[+b.dataset.i]; msg.textContent = "Загружаю картинку…";
         if (r.cap) $("#pkCap", m).value = r.cap; else if (!$("#pkCap", m).value) $("#pkCap", m).value = r.title;
         const blob = await toBlob(r.url);
-        if (blob) { setBlob(blob); msg.textContent = "Картинка выбрана: обрежьте ползунком и перетаскиванием, затем «Вставить на слайд»."; }
+        st.info = imageOptions(r, q);
+        if (blob) { setBlob(blob, true); msg.textContent = "Картинка выбрана: обрежьте ползунком и перетаскиванием, затем «Вставить на слайд»."; }
         else { st.src = r.url; st.blob = null; st.z = 1; st.x = 50; st.y = 50; $("#pkZoom", m).value = 1; img.removeAttribute("crossorigin"); show(); msg.textContent = "Картинку не удалось сохранить в браузер: на слайде она будет, но в PowerPoint может не попасть. Лучше выбрать другую."; }
       });
     };
@@ -2836,7 +2828,7 @@ ${slides.map((s, i) => `Слайд ${i + 1}: ${s}`).join("\n")}
         const lib = await import("https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.4.5/+esm");
         const source = st.blob || (await (await fetch(img.src)).blob());
         const out = await lib.removeBackground(source);
-        setBlob(out); msg.textContent = "Фон убран.";
+        setBlob(out, true); msg.textContent = "Фон убран.";
       } catch (e) { msg.textContent = "Не получилось убрать фон: " + (e.message || e); }
     };
     $("#pkClear", m).onclick = () => { onSave({ src: "search:" + (st.q || st.cap), cap: $("#pkCap", m).value.trim(), q: st.q, z: 1, x: 50, y: 50 }); closeModal(); };
@@ -2846,7 +2838,7 @@ ${slides.map((s, i) => `Слайд ${i + 1}: ${s}`).join("\n")}
       if (!st.blob && /^https?:/.test(src)) { msg.textContent = "Сохраняю картинку…"; const b = await toBlob(src); if (b) st.blob = b; }
       if (st.blob) { const id = "img-" + uid(); await Store.put("images", id, st.blob); src = "idb:" + id; }
       if (!src) { msg.textContent = "Сначала выберите картинку."; return; }
-      onSave({ src, cap: $("#pkCap", m).value.trim(), q: st.q, z: st.z, x: Math.round(st.x), y: Math.round(st.y) });
+      onSave({ ...st.info, src, cap: $("#pkCap", m).value.trim(), q: st.q, z: st.z, x: Math.round(st.x), y: Math.round(st.y) });
       closeModal();
     };
   }
@@ -2886,7 +2878,7 @@ ${slides.map((s, i) => `Слайд ${i + 1}: ${s}`).join("\n")}
     bmp.close?.();
     return { data: c.toDataURL("image/png"), w: cw, h: ch };
   }
-  return { commons, yandexSearch, toBlob, proxyBase, get yandexState() { return yandexState; }, RE, retryImage, preprocess, postprocess, hydrate, loadImage, figToMd, search, autoFill, pickBest, openPicker, exportData, parseOpts, mdImage, yandexUrl, artIntent, commonsOk };
+  return { commons, yandexSearch, toBlob, proxyBase, get yandexState() { return yandexState; }, RE, retryImage, obsoleteVisual, textSlide, imageOptions, imageIdentity, findIllustration, preprocess, postprocess, hydrate, loadImage, figToMd, search, autoFill, pickBest, openPicker, exportData, parseOpts, mdImage, yandexUrl, artIntent, commonsOk };
 })();
 
 const HELP_MD = "# Как работать с сайтом\n\n## Создать урок\n1. **Конструктор** → предмет, класс, тема (стрелка ▾ — темы из ФРП).\n2. Номер урока по теме: 1-й, 2-й… Тип урока сайт определит сам.\n3. Отметьте: техкарта, презентация, рабочий лист → **«Создать урок»**. Урок собирает нейросеть: она опирается на ваши пожелания, встроенную базу и ФРП.\n\n**Уровень** — базовый / средний / сильный: базовый — больше объяснений и образцов, сильный — больше заданий и олимпиадные задачи. **Формат заданий** — школьный, ВПР, ОГЭ или ЕГЭ: выбирается карточками с превью теста; для экзамена — «Весь вариант» или «Только тему урока», стиль листа — строгий бланк, интерактивный или арт-поддержка.\n\n**Пожелания к уроку** — открытое окно под параметрами: напишите, что важно (класс слабый, нужна групповая работа, больше схем и картинок). Нейросеть выполнит их в первую очередь.\n\n**Фото учебника**: в пожеланиях кнопка «📷 Фото учебника» — сфотографируйте страницу, сайт распознает текст и задания, и урок пойдёт по ним дословно.\n\n## Поправить и скачать\n- Конспект и рабочий лист правятся прямо на странице: щёлкните по тексту.\n- **Правка с ИИ**: строка «Что изменить?» под документом. Слева выберите область: этот документ, **рабочий лист**, **презентацию** или **весь материал урока** — правка затронет только выбранное.\n- **Презентация**: в редакторе слайдов «✎ Слайд с ИИ» переписывает только выбранный слайд, «✎ Вся презентация» — всю презентацию по одной просьбе. «🎨 Оформление» меняет цвета и шрифты, «▶ Показ» — на весь экран.\n- **«Скачать»**: Word, PDF, PowerPoint или всё архивом.\n\n## Где хранятся уроки\nВ **«Моих уроках»**. Войдите в личный кабинет (**«Войти»** вверху справа) — уроки сохранятся в облаке и откроются на любом устройстве.\n\n## Свои материалы\n**«Материалы»** → **«Прикрепить и встроить»**. Сайт будет брать из них задания для уроков.\n\n## Тариф\nОдин тариф — **«С ИИ»**: 400 ₽/мес или 3900 ₽/год (≈325 ₽/мес, скидка 19%). Входит всё: конспект, техкарта, презентация, рабочий лист, контроль и памятки, картинки, выгрузка, облако — 50 уроков с ИИ в месяц. Не хватило — докупите уроки пакетом или любым количеством от 1 до 200 (7 ₽ за урок, минимум 70 ₽). Пробный доступ — 2 дня: 2 урока с ИИ.\n\n## Промокод\nКнопка тарифа вверху → войдите → внизу окна «Промокод».\n";
