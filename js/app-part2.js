@@ -2579,7 +2579,7 @@ function askWorkText(p, work, author, opts = {}) {
     let frags = [], aiPick = null, fragsText = "";
     const drawFrags = (items, note) => {
       frags = items || [];
-      fragsText = ta.value.trim();
+      fragsText = trimBlankLines(ta.value);
       if (!frags.length) { fragBox.innerHTML = ""; return; }
       const shown = frags.slice(0, 40);
       fragBox.innerHTML = `<div style="margin:10px 0;padding:10px 12px;border:1.5px solid #b08a44;border-radius:12px;background:#fffaf0">
@@ -2592,17 +2592,17 @@ function askWorkText(p, work, author, opts = {}) {
       fragBox.querySelector("#awFragNone").onclick = () => fragBox.querySelectorAll("[data-fi]").forEach(x => x.checked = false);
     };
     const renderFrags = () => {
-      const text = ta.value.trim();
+      const text = trimBlankLines(ta.value);
       if (aiPick && aiPick.raw === text) { drawFrags(aiPick.frags, "ИИ выбрал ключевые эпизоды"); return; }
       aiPick = null;
       drawFrags(splitTextFragments(text).map(f => ({ ...f, select: false })), `Текст большой: ${text.length.toLocaleString("ru-RU")} знаков.`);
     };
     ta.addEventListener("input", () => {
       aiPick = null;
-      setTimeout(() => { if (ta.value.trim() !== fragsText) renderFrags(); }, 350);
+      setTimeout(() => { if (trimBlankLines(ta.value) !== fragsText) renderFrags(); }, 350);
     });
     aiBtn.onclick = async () => {
-      const raw = ta.value.trim();
+      const raw = trimBlankLines(ta.value);
       if (raw.length < 1500) { aiMsg.textContent = "Сначала вставьте текст или загрузите файл."; return; }
       if (!(window.AI?.configured?.() || window.UCHU?.configured?.())) { aiMsg.textContent = "Для подбора фрагментов нужно подключить ИИ в «⚙ ИИ»."; return; }
       let picked = null;
@@ -2612,7 +2612,7 @@ function askWorkText(p, work, author, opts = {}) {
           () => window.Usage?.begin("Подбор фрагментов", work || p.topic || ""));
       } catch { }
       finally { aiBtn.disabled = false; aiBtn.textContent = "✨ Подобрать фрагменты по теме"; }
-      if (done || ta.value.trim() !== raw) { aiMsg.textContent = ""; return; }
+      if (done || trimBlankLines(ta.value) !== raw) { aiMsg.textContent = ""; return; }
       if (!Array.isArray(picked) || !picked.length) {
         aiMsg.textContent = "ИИ не нашёл эпизодов — можно выбрать главы вручную ниже или вставить нужный отрывок.";
         renderFrags(); return;
@@ -2622,9 +2622,9 @@ function askWorkText(p, work, author, opts = {}) {
       aiMsg.textContent = "Готово. Можно снять лишние эпизоды и нажать «Собрать урок».";
     };
     const obs = new MutationObserver(() => { if (!$("#modalRoot").firstElementChild) fin(null); }); obs.observe($("#modalRoot"), { childList: true });
-    m.querySelector("#awFile").onchange = async ev => { const f = ev.target.files[0]; if (!f) return; msg.textContent = "Читаю файл…"; try { const r = await readFile(f); ta.value = String(r.text || "").trim(); msg.textContent = ta.value ? `Готово: ${ta.value.length} знаков.` : "В файле не нашлось текста — вставьте вручную."; renderFrags(); } catch (er) { msg.textContent = "Не получилось прочитать: " + (er.message || er); } };
+    m.querySelector("#awFile").onchange = async ev => { const f = ev.target.files[0]; if (!f) return; msg.textContent = "Читаю файл…"; try { const r = await readFile(f); ta.value = trimBlankLines(r.text); msg.textContent = ta.value ? `Готово: ${ta.value.length} знаков.` : "В файле не нашлось текста — вставьте вручную."; renderFrags(); } catch (er) { msg.textContent = "Не получилось прочитать: " + (er.message || er); } };
     m.querySelector("#awGo").onclick = () => {
-      const raw = ta.value.trim();
+      const raw = trimBlankLines(ta.value);
       if (frags.length && raw !== fragsText) renderFrags();
       if (raw.length > 50000 && !frags.length) renderFrags();
       if (raw.length > 50000 && !frags.length) { msg.textContent = "Текст очень большой, но разбить его на фрагменты не удалось. Вставьте нужный отрывок целиком."; return; }
@@ -2634,7 +2634,7 @@ function askWorkText(p, work, author, opts = {}) {
       const selected = [...unique.values()];
       const t = selected.length ? selected.map(f => f.text).join("\n\n") : raw;
       if (frags.length && !selected.length) { msg.textContent = "Текст большой: выберите хотя бы один фрагмент — урок не должен собираться по всему произведению сразу."; return; }
-      if (!t) { msg.textContent = "Вставьте текст произведения или выберите «Продолжить без текста»."; return; }
+      if (!t.trim()) { msg.textContent = "Вставьте текст произведения или выберите «Продолжить без текста»."; return; }
       let a = 0;
       const fragments = selected.map(f => {
         const end = a + f.text.length, range = { a, end, label: f.title, why: f.why };
@@ -3210,6 +3210,9 @@ function rememberVerbatim(L, p) {
   if (p.plan?.biography) L.planFull = { biography: true, authorSources: p.plan.authorSources || [] };
   if (p.exFull?.length) L.exFull = p.exFull;
   const A = p.plan?.analysis;
+  if (p.subject === "lit" && A?.verse && p.plan.text && !L.planFull?.workText) {
+    L.planFull = { ...L.planFull, workText: { title: A.title || p.topic, text: p.plan.text, source: p.plan.textSource, url: p.plan.textUrl } };
+  }
   if (A?.verse && A.stanzas?.length) L.planFull = { ...(L.planFull || {}), analysis: { verse: true, stanzas: A.stanzas }, textSource: p.plan.textSource || null };
   if (p.plan?.kit) L.planFull = { ...(L.planFull || {}), analysis: { ...(L.planFull?.analysis || {}), verse: !!A?.verse, heroes: A?.heroes || [] }, textSource: p.plan.textSource || null, kit: p.plan.kit };
 }
@@ -3777,12 +3780,30 @@ function savedLessonWorks(L) {
     for (const work of works || []) if (work.text?.trim() || !byTitle.has(work.title)) byTitle.set(work.title, work);
     return [...byTitle.values()];
   }
-  const own = L.planFull?.workText || L.params?.textOverride || (validWorkText(L.notes?.text) ? { text: L.notes.text, source: "текст из заметок учителя" } : null);
+  const stanzas = L.planFull?.analysis?.stanzas;
+  const own = L.planFull?.workText || L.params?.textOverride ||
+    (validWorkText(L.notes?.text) ? { text: L.notes.text, source: "текст из заметок учителя" } : null) ||
+    (stanzas?.length ? { text: stanzas.map(stanza => stanza.join("\n")).join("\n\n"), source: L.planFull.textSource } : null);
   const topic = L.params?.topic || L.title;
   if (L.params?.subject === "lit" && own?.text?.trim() && !L.params?.textSkip && !L.planFull?.biography &&
       !["bio", "genre", "movement", "theory"].includes(L.params?.type?.id) && (window.Variety?.workTitles(topic).length || 0) <= 1) {
     return [{ ...own, title: own.title || window.Variety?.workTitles(topic)[0] || topic }];
   }
+}
+function trimBlankLines(value) {
+  return String(value || "").replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, "");
+}
+function verseText(value) {
+  const text = trimBlankLines(value);
+  const separators = text.match(/ +\/{1,2} +/g) || [];
+  return !text.includes("\n") && separators.length >= 3 && separators.some(s => s.includes("//"))
+    ? text.replace(/ +(\/{1,2}) +/g, (_, slash) => slash.length === 2 ? "\n\n" : "\n")
+    : text;
+}
+function poemLine(line) {
+  const indent = line.match(/^[ \t]*/)[0];
+  return indent.replace(/\t/g, "    ").replace(/ /g, "&#160;") +
+    esc(line.slice(indent.length)).replace(/([\\`*_[\]~])/g, "\\$1");
 }
 function insertSavedLessonTexts(L) {
   const works = savedLessonWorks(L);
@@ -3790,12 +3811,24 @@ function insertSavedLessonTexts(L) {
   if (!doc || !Array.isArray(works) || !works.some(w => String(w.text || "").trim())) return;
   const plain = value => String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   let md = doc.replace(/^\|[^\n]*Сайт не получил дословный текст \(Викитека недоступна или произведение не найдено\)[^\n]*\n(?:\|[- :|]+\n+)?/gm, "");
-  const found = plain(md);
+  // Старые конспекты могли склеить полное стихотворение через / и //.
+  // Восстанавливаем только ячейку, совпадающую со всем сохранённым текстом.
+  const restored = new Set();
+  for (const work of works) {
+    const text = verseText(work.text);
+    const key = plain(text);
+    if (!text.includes("\n") || !key || md.includes("### Текст произведения · «" + work.title + "»")) continue;
+    md = md.replace(/^\|[^\n]*\|[ \t]*$/gm, row => row.replace(/(?<=\|)[^|]+(?=\|)/g, cell => {
+      if (plain(decodeEnt(cell.replace(/<[^>]+>/g, " ").replace(/&#124;/g, "|"))) !== key) return cell;
+      restored.add(work.title);
+      return " " + text.split("\n").map(line => poemLine(line).replace(/\|/g, "&#124;")).join("<br>") + " ";
+    }));
+  }
   const standalone = [];
   const insertions = new Map();
   const stages = [...md.matchAll(/^##[ \t]+(?:ЭТАП|БЛОК)\s+\d+[^\n]*$/gim)];
   for (const work of works) {
-    const text = String(work.text || "").trim();
+    const text = verseText(work.text);
     const title = String(work.title || "").replace(/[\r\n]+/g, " ").trim();
     if (!text || !title) continue;
     const heading = "### Текст произведения · «" + title + "»";
@@ -3812,7 +3845,7 @@ function insertSavedLessonTexts(L) {
       }
       continue;
     }
-    if (plain(text).length >= 80 && found.includes(plain(text))) {
+    if (restored.has(work.title)) {
       if (includeQuestions) {
         const stage = stages.find(match => plain(match[0]).includes(plain(title)));
         const index = stage ? (stages.find(match => match.index > stage.index)?.index ?? md.length) : md.length;
@@ -3820,7 +3853,7 @@ function insertSavedLessonTexts(L) {
       }
       continue;
     }
-    const lines = text.split(/\r?\n/).map(line => line ? "> " + esc(line).replace(/([\\`*_[\]~])/g, "\\$1") + "  " : ">").join("\n");
+    const lines = text.split("\n").map(line => line.trim() ? "> " + poemLine(line) + "  " : ">").join("\n");
     const source = /^https?:\/\//i.test(work.url || "")
       ? `\n\n[Источник](${work.url.replace(/\)/g, "%29").replace(/\s/g, encodeURIComponent)})`
       : work.source ? "\n\nИсточник — " + work.source : "";
@@ -3879,10 +3912,10 @@ function openAddText(L) {
       <li><b>Сохраните текст</b> — он появится в конспекте этого урока.</li></ol>
     <div class="pk-foot"><button class="btn flame" id="atGo">Добавить текст в конспект</button><span class="small">Текст используется только для этого урока.</span></div></div></div>`);
   const ta = m.querySelector("#atText"), msg = m.querySelector("#atMsg");
-  m.querySelector("#atFile").onchange = async ev => { const f = ev.target.files[0]; if (!f) return; msg.textContent = "Читаю файл…"; try { const r = await readFile(f); ta.value = String(r.text || "").trim(); msg.textContent = ta.value ? `Готово: ${ta.value.length} знаков.` : "В файле не нашлось текста — вставьте вручную."; } catch (er) { msg.textContent = "Не получилось прочитать: " + (er.message || er); } };
+  m.querySelector("#atFile").onchange = async ev => { const f = ev.target.files[0]; if (!f) return; msg.textContent = "Читаю файл…"; try { const r = await readFile(f); ta.value = trimBlankLines(r.text); msg.textContent = ta.value ? `Готово: ${ta.value.length} знаков.` : "В файле не нашлось текста — вставьте вручную."; } catch (er) { msg.textContent = "Не получилось прочитать: " + (er.message || er); } };
   m.querySelector("#atGo").onclick = async () => {
-    const text = ta.value.trim();
-    if (!text) { msg.textContent = "Вставьте текст или загрузите файл."; return; }
+    const text = trimBlankLines(ta.value);
+    if (!text.trim()) { msg.textContent = "Вставьте текст или загрузите файл."; return; }
     const button = m.querySelector("#atGo");
     button.disabled = true;
     const added = { title: work, text, source: "текст, добавленный учителем" };
@@ -4357,7 +4390,7 @@ function inlineRuns(tokens, D, base = {}) {
   };
   walk(tokens, base); return runs;
 }
-function decodeEnt(s) { return String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"); }
+function decodeEnt(s) { return String(s).replace(/&#160;|&nbsp;/g, "\u00a0").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"); }
 /* конспект: чёрно-белые таблицы по образцу учителя — метки слева, вопрос | ответ, упражнение | алгоритм, полоска этапов */
 function lxDocxTable(t, D) {
   const head = t.header.map(c => (c.text || "").trim()), n = head.length, L = window.Layout;
