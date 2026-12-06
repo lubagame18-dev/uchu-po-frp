@@ -475,6 +475,16 @@ const Variety = (() => {
     const r = await fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }); if (!r.ok) return null;
     const j = await r.json(); return j?.ok ? j : null;
   }
+  const firstImpressions = [
+    ["Первые впечатления", "Какая строка или деталь запомнилась сразу после чтения вслух? Что привлекло ваше внимание?"],
+    ["Настроение", "Какое настроение создаёт автор? Какое слово, повтор или звук помогает его услышать?"],
+    ["Образы", "Какая картина, движение или звук представились вам после слушания? Что в тексте помогло их вообразить?"]
+  ];
+  const impressionsHeading = title => "### Первые впечатления после слушания" + (title ? ` · «${title}»` : "");
+  const impressionsNote = "Допускаются разные впечатления. Попросите ученика указать строку или деталь, на которой основан его ответ.";
+  const impressionsLines = () => [...firstImpressions.map(([kind, question]) => `**${kind}.** ${question}`), `*${impressionsNote}*` ];
+  const impressionsBlock = title => impressionsHeading(title) + "\n\n" + impressionsLines().join("\n\n");
+  const impressionsRule = "Сразу после первого чтения каждого текста вслух, до анализа, дай три коротких вопроса: какая строка или деталь запомнилась и почему; какое настроение создаёт автор и какими словами или звучанием; какой образ или звук возник и что в тексте его подсказало. Допускай разные обоснованные ответы. Вместо общего «Что вы почувствовали?» предложи наблюдение с опорой на текст.";
   function workTitles(topic) {
     return [...new Set([...String(topic || "").matchAll(/«([^»]+)»|„([^“]+)“|“([^”]+)”|"([^"]+)"/g)]
       .map(m => (m[1] || m[2] || m[3] || m[4]).trim()).filter(Boolean))];
@@ -830,6 +840,6 @@ ${facts.length ? `- Находки в тексте (${A.source}): ${facts.join("
 - Не повторяй форматы прошлых уроков: ${H.lastFormats(3).join(", ") || "—"}.`;
   }
 
-  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, authorOverview, biographySources, biographyMethod, biographyPrompt, biographyWorksheet, workTitles, findWorks, comparisonWorksheet, overviewStep, overviewWorksheet, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
+  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, authorOverview, biographySources, biographyMethod, biographyPrompt, biographyWorksheet, impressionsHeading, impressionsLines, impressionsBlock, impressionsRule, workTitles, findWorks, comparisonWorksheet, overviewStep, overviewWorksheet, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
 })();
 window.Variety = Variety;
