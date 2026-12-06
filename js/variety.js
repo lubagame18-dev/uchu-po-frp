@@ -557,7 +557,7 @@ const Variety = (() => {
   }
   async function findText(p) {
     if (p.textSkip) return null;
-    if (p.textOverride?.text?.trim()) return { ...p.textOverride, text: p.textOverride.text.trim(), source: p.textOverride.source || "текст учителя" };
+    if (p.textOverride?.text?.trim()) return { ...p.textOverride, text: p.textOverride.text, source: p.textOverride.source || "текст учителя" };
     const own = { text: p.notes?.text, source: "текст из заметок учителя" };
     if (String(own.text || "").trim().length >= 80 && (p.subject !== "lit" || Base.russianWorkText(own.text))) {
       return { ...own, text: String(own.text).trim(), source: own.source || "текст учителя" };
