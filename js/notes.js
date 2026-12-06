@@ -66,8 +66,8 @@ const Notes = (() => {
     const btn = document.getElementById("btnCreate"); if (!btn || document.getElementById("notesBox")) return;
     const box = document.createElement("div");
     box.className = "notes-panel"; box.id = "notesBox";
-    box.innerHTML = `<div class="np-h"><h3>🧩 Пожелания к уроку</h3><span class="small" id="nbCount"></span></div>
-      <textarea class="inp" id="nbPrompt" rows="3" placeholder="Например: класс слабый — больше объяснений; нужна групповая работа; сравнить с Тютчевым; больше схем и картинок. Можно надиктовать голосом."></textarea>
+    box.innerHTML = `<div class="np-h"><h3>🧩 Комментарии и пожелания к уроку</h3><span class="small" id="nbCount"></span></div>
+      <textarea class="inp" id="nbPrompt" rows="3" aria-label="Комментарии и пожелания к уроку" placeholder="Например: класс путает автора и лирического героя. Дайте один разобранный пример, затем два задания. Без групповой работы."></textarea>
       <div class="np-dict"><button type="button" class="btn sm ghost" id="nbDictate" aria-pressed="false" title="Надиктовать пожелания голосом (Chrome/Edge)">🎤 Надиктовать</button><span class="small" id="nbDictateMsg" role="status"></span></div>
       <p class="small" id="nbLinkHint">Можно вставить ссылку на страницу с текстом (стихотворение, статья, методичка) — сайт прочитает её и учтёт содержание в уроке.</p>
       <div class="np-files" id="nbLinkDocs"></div>
