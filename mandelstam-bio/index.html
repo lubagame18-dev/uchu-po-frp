@@ -329,6 +329,10 @@ p:last-child{margin-bottom:0}
 .foam-card:nth-child(3) .foam-front{transform:rotate(-.4deg)}
 .foam-num{font:400 20px/1 var(--display);color:var(--oxblood);letter-spacing:.14em}
 .foam-name{font:400 clamp(24px,2.3vw,32px)/1.08 var(--display);color:var(--ink);text-wrap:balance}
+.foam-img{flex:1 1 auto;min-height:0;width:100%;object-fit:contain;margin:2px 0 4px;filter:drop-shadow(0 8px 12px rgba(40,22,6,.22))}
+.foam-front{justify-content:flex-start}
+.foam-front .foam-name{font-size:clamp(21px,1.9vw,27px)}
+.foam-front .foam-tag{margin-top:auto}
 .foam-tag{margin-top:auto;font:400 17px/1.2 var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .foam-back{transform:rotateY(180deg);background:var(--paper-3) url('img/paper.jpg') center/cover;background-blend-mode:multiply}
 .foam-back p{margin:0;font-size:20px;line-height:1.42;color:var(--ink-2)}
@@ -1286,19 +1290,19 @@ img{height:auto}
     <div class="foam reveal" role="group" aria-label="Три смысла божественной пены">
       <button class="foam-card" type="button" aria-pressed="false">
         <span class="foam-inner">
-          <span class="foam-face foam-front"><span class="foam-num">01</span><span class="foam-name">Венок славы</span><span class="foam-tag">перевернуть</span></span>
+          <span class="foam-face foam-front"><span class="foam-num">01</span><img class="foam-img" src="img/foam-01.webp" alt="Золотой лавровый венок в руке" loading="lazy"><span class="foam-name">Венок славы</span><span class="foam-tag">перевернуть</span></span>
           <span class="foam-face foam-back"><p>Античный венок, которым награждали победителей. Гомер воспевает величие царей и их похода.</p><span class="foam-tag">назад</span></span>
         </span>
       </button>
       <button class="foam-card" type="button" aria-pressed="false">
         <span class="foam-inner">
-          <span class="foam-face foam-front"><span class="foam-num">02</span><span class="foam-name">Погребальный венок</span><span class="foam-tag">перевернуть</span></span>
+          <span class="foam-face foam-front"><span class="foam-num">02</span><img class="foam-img" src="img/foam-02.png" alt="Гравюра: погребальный венок" loading="lazy"><span class="foam-name">Погребальный венок</span><span class="foam-tag">перевернуть</span></span>
           <span class="foam-face foam-back"><p>Цари плывут навстречу гибели и не вернутся. Пена на голове предвещает смерть, триумф здесь обманчив.</p><span class="foam-tag">назад</span></span>
         </span>
       </button>
       <button class="foam-card" type="button" aria-pressed="false">
         <span class="foam-inner">
-          <span class="foam-face foam-front"><span class="foam-num">03</span><span class="foam-name">Тающая пена</span><span class="foam-tag">перевернуть</span></span>
+          <span class="foam-face foam-front"><span class="foam-num">03</span><img class="foam-img" src="img/foam-03.webp" alt="Волна и пена, сложившиеся в венок" loading="lazy"><span class="foam-name">Тающая пена</span><span class="foam-tag">перевернуть</span></span>
           <span class="foam-face foam-back"><p>Пена вспыхивает и мгновенно исчезает. Так и слава, и амбиции правителей - пустая, быстро тающая затея.</p><span class="foam-tag">назад</span></span>
         </span>
       </button>
