@@ -225,6 +225,39 @@ const AI = (() => {
     }, opts.signal);
     return { truncated: stop === "length", usage };
   }
+  function imageReviewProvider() {
+    const c = cfg();
+    const token = window.Account?.session?.access;
+    if (token && c.yandexFn && (creationLesson || window.Access?.aiAllowed?.())) {
+      const base = c.yandexFn.replace(/\/+$/, "");
+      const path = "/deepseek/v1/chat/completions";
+      return { id: "site", url: /functions\.yandexcloud\.net/.test(base)
+        ? base + "?path=" + encodeURIComponent(path) : base + path, headers: { "X-User-Token": token } };
+    }
+    if (c.keys.deepseek) return { id: "deepseek", url: "https://api.deepseek.com/chat/completions",
+      headers: { Authorization: "Bearer " + c.keys.deepseek } };
+    return null;
+  }
+  async function reviewImage(prompt, imageUrl) {
+    const provider = imageReviewProvider();
+    if (!provider || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(imageUrl) || imageUrl.length > 200000) return null;
+    const { id, url, headers } = provider;
+    const messages = [{ role: "user", content: [
+      { type: "text", text: prompt },
+      { type: "image_url", image_url: { url: imageUrl } }
+    ] }];
+    const body = { model: "deepseek-flash", messages, stream: false, max_tokens: 300, thinking: { type: "disabled" },
+      ...(id === "site" ? { usage_phase: creationLesson ? "creation" : "refine", ...(creationLesson ? { lesson_id: creationLesson } : {}) } : {}) };
+    const [requestUrl, init] = viaRelay(cfg(), id, url, { method: "POST", signal: AbortSignal.timeout(18000),
+      headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    const response = await fetch(requestUrl, init);
+    if (!response.ok) return null;
+    const result = await response.json();
+    const text = result.choices?.[0]?.message?.content;
+    if (typeof text !== "string") return null;
+    try { window.Usage?.add({ prompt, text, usage: result.usage || null, provider: id }); } catch { }
+    return text;
+  }
   const RUN = {
     openrouter: (c, p, o, e) => openaiCompat("openrouter", "https://openrouter.ai/api/v1/chat/completions", { Authorization: "Bearer " + c.keys.openrouter, "HTTP-Referer": location.origin, "X-Title": "Uchu po FRP" }, o.modelTier === "complex" ? c.models.openrouterDeep : c.models.openrouter, p, o, e),
     pollinations: (c, p, o, e) => openaiCompat("pollinations", "https://gen.pollinations.ai/v1/chat/completions", { Authorization: "Bearer " + c.keys.pollinations }, c.models.pollinations, p, o, e),
@@ -519,6 +552,6 @@ const AI = (() => {
   window.openAiSettingsImpl = open;
   document.addEventListener("DOMContentLoaded", () => { document.querySelector(".account")?.append(btn); paint(); });
   document.addEventListener("uchu:ready", () => { finishOpenrouter(); finishPollinations(); offerTransfer(); paint(); });
-  return { setCreationLesson:id=>{creationLesson=String(id||"");}, sample, isUnavailable, cfg, save, chain, configured, ownConfigured, openLite, label, open, test, probeYandex, connectKey, listModels, P, ORDER, status };
+  return { setCreationLesson:id=>{creationLesson=String(id||"");}, sample, reviewImage, imageReviewAvailable: () => !!imageReviewProvider(), isUnavailable, cfg, save, chain, configured, ownConfigured, openLite, label, open, test, probeYandex, connectKey, listModels, P, ORDER, status };
 })();
 window.AI = AI;

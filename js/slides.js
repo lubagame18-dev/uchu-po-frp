@@ -1299,7 +1299,7 @@ const SlideEditor = (() => {
       if (!b) { toast("Не получилось взять картинку."); return; }
       closeModal(); photoSticker(b, fig.dataset.cap || "");
     };
-    m.querySelector("#pmEdit").onclick = () => { closeModal(); Media.openPicker(fig, res => { const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, (mm, cap, src, opt) => { if (++k !== idx) return mm; const old = Media.parseOpts(opt); const o = { q: res.q, from: res.from, source: res.source, credit: res.credit, hash: res.hash, ...(old.px ? { px: old.px, py: old.py, pw: old.pw } : {}) }; if (res.z && +res.z !== 1) { o.z = (+res.z).toFixed(2); o.x = res.x; o.y = res.y; } return Media.mdImage(res.cap, res.src, o); }); write(a); rerender(); }); };
+    m.querySelector("#pmEdit").onclick = () => { closeModal(); Media.openPicker(fig, res => { const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, (mm, cap, src, opt) => { if (++k !== idx) return mm; const old = Media.parseOpts(opt); const o = { q: res.q, from: res.from, source: res.source, credit: res.credit, hash: res.hash, verified: res.verified, ...(old.px ? { px: old.px, py: old.py, pw: old.pw } : {}) }; if (res.z && +res.z !== 1) { o.z = (+res.z).toFixed(2); o.x = res.x; o.y = res.y; } return Media.mdImage(res.cap, res.src, o); }); write(a); rerender(); }); };
     m.querySelector("#pmBg").onclick = () => { const src = fig.dataset.src; closeModal(); if (!src || src.startsWith("search:")) { toast("Сначала выберите картинку."); return; } const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, mm => ++k === idx ? "" : mm).trim(); a[cur].set.bgimg = src; write(a); rerender(); };
     const rs = m.querySelector("#pmReset"); if (rs) rs.onclick = () => { closeModal(); patchImage(idx, o => { const { px, py, pw, ...rest } = o; return rest; }); };
     m.querySelector("#pmDel").onclick = () => { closeModal(); const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, mm => ++k === idx ? "" : mm).replace(/\n{3,}/g, "\n\n").trim(); if (isAcc) a[cur].set.acc = undefined; a[cur].set.afs = undefined; write(a); rerender(); };
@@ -2125,7 +2125,8 @@ ${Array.from({ length: 10 }, (_, i) => `.deck-s.on .sx-body>*:nth-child(${i + 1}
       });
       return body === sl.body ? raw : build({ ...sl, body });
     });
-    const filled = await Media.autoFill(joinSlides(md, prepared), onProgress);
+    const review = Media.imageReviewer(p);
+    const filled = await Media.autoFill(joinSlides(md, prepared), onProgress, p, review);
     const parts = splitSlides(filled), arr = parts.map(parse), used = new Set();
     let have = 0, changed = false;
     arr.forEach((sl, i) => {
@@ -2173,7 +2174,7 @@ ${Array.from({ length: 10 }, (_, i) => `.deck-s.on .sx-body>*:nth-child(${i + 1}
         const needs = terms.filter(word => !/^(?:строени[ея]|схема|особенност\w*|роль|функци[ия]|портрет|иллюстрация|картина|painting|[0-9]+)$/iu.test(word));
         if (!needs.length || needs.length > 6) continue;
         tried++;
-        const result = await Media.findIllustration(query, { used, local: localImages, must: needs });
+        const result = await Media.findIllustration(query, { used, local: localImages, must: needs, review, title: sl.title });
         if (!result) continue;
         const { hit, src } = result, cap = hit.cap || hit.title;
         imageKey(Media.imageIdentity(hit), cap, true).concat(src).forEach(k => used.add(k));
