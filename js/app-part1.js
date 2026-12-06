@@ -2675,8 +2675,9 @@ const Media = (() => {
       if (!item.exact && !required.length && hits < Math.min(2, words.length) && !named) return null;
       if (!words.length && !required.length && !item.exact) return null;
       if (ours && words.length && !named && !required.some(term => hasImageTerm(term, title)) && !hits) return null;
-      return { item, score: hits * 2 + (item.exact ? 5 : 0) + (ours ? 3 : 0) + (item.license ? 1 : 0) - i * 0.05 };
-    }).filter(Boolean).sort((a, b) => b.score - a.score);
+      return { item, localPortrait: ours && named && /портрет/i.test(subjectQuery),
+        score: hits * 2 + (item.exact ? 5 : 0) + (ours ? 3 : 0) + (item.license ? 1 : 0) - i * 0.05 };
+    }).filter(Boolean).sort((a, b) => Number(b.localPortrait) - Number(a.localPortrait) || b.score - a.score);
     return entries[0]?.item || null;
   }
   const visualSvgPrefix = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
