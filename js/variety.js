@@ -376,6 +376,35 @@ const Variety = (() => {
   }
 
   /* ---------- 5. Подготовка урока: текст, анализ, образец, формат ---------- */
+  function authorOverview(p) {
+    if (p.subject !== "lit") return false;
+    const topic = String(p.topic || "").trim();
+    if (/[«„“"][^»”“"]+[»”“"]/.test(topic)) return false;
+    if (/биографи|жизн(?:ь|енный путь)\s*(?:и\s*творчеств|писател|поэт|драматург)|творческий путь|поэтическое новаторство|обзор творчества|летопись жизни/i.test(topic)) return true;
+    const author = typeof Engine !== "undefined" ? biographyAuthor(topic) : "";
+    return !!author && topic.replace(author, "").replace(/[\s.,:—–-]/g, "") === "";
+  }
+  function biographyAuthor(topic) {
+    return Engine.authorOf(topic) || topic.match(/(?:^|\s)([А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+(?:вич|вича|вна|вны)\s+[А-ЯЁ][а-яё-]+)/)?.[1] ||
+      window.Media?.portraitQuery?.(topic)?.replace(/ портрет$/, "") || "";
+  }
+  async function biographySources(p, author = biographyAuthor(p.topic)) {
+    const name = author || p.topic;
+    const surname = author ? author.split(/[.\s]+/).filter(Boolean).at(-1) : "";
+    const wiki = surname && window.Verify?.wikiArticle ? await Verify.wikiArticle(name).catch(() => null) : null;
+    const clean = value => String(value).toLowerCase().replace(/ё/g, "е").match(/[а-я]+/g) || [];
+    const key = clean(surname)[0] || "";
+    const nameParts = clean(author);
+    const titleParts = clean(wiki?.title);
+    const correctSurname = key && titleParts.some(word => word === key || word === key.slice(0, -1));
+    const initials = nameParts.slice(0, -1).map(word => word[0]);
+    const titleInitials = titleParts.filter(word => word !== key && word !== key.slice(0, -1)).map(word => word[0]);
+    const article = correctSurname && initials.every((letter, i) => letter === titleInitials[i]) ? wiki : null;
+    const text = article?.text || "";
+    const paragraphs = text.split(/\n{2,}/).filter(Boolean);
+    const relevant = paragraphs.slice(1).filter(x => /ранние годы|детство|творчеств|современник|\b(?:17|18|19|20)\d{2}\b/i.test(x));
+    return article ? [{ title: article.title, url: article.url, text: [paragraphs[0], ...relevant.slice(0, 8)].filter(Boolean).join("\n\n").slice(0, 7000) }] : [];
+  }
   /* Википедия: полная статья о произведении — история создания, сюжет, анализ, тематика, критика */
   async function wikiDeep(title, sur) {
     if (!title) return null;
@@ -397,6 +426,7 @@ const Variety = (() => {
     const j = await r.json(); return j?.ok ? j : null;
   }
   async function findText(p) {
+    if (p.textSkip) return null;
     const own = p.textOverride?.text ? p.textOverride : { text: p.notes?.text, source: "текст из заметок учителя" };
     if (String(own.text || "").trim().length >= 80 && (p.subject !== "lit" || Base.russianWorkText(own.text))) {
       return { ...own, text: String(own.text).trim(), source: own.source || "текст учителя" };
@@ -411,6 +441,7 @@ const Variety = (() => {
   async function prepare(p, type) {
     reseed(p.topic + p.grade + p.lessonNo);
     const samples = p.subject === "lit" && typeof Learn !== "undefined" ? Learn.lessonsFor(p.topic, p.grade, 3) : [];
+    const biography = authorOverview(p);
     const found = await findText(p).catch(() => null);
     const author = typeof Engine !== "undefined" ? Engine.authorOf(p.topic) : null;
     const title = (p.topic.match(/«([^»]+)»/) || [])[1] || null;
@@ -420,7 +451,10 @@ const Variety = (() => {
     const st = p.subject === "lit" ? adaptStages(type, p, A, sample, fmt) : { stages: type.stages.slice(), note: "" };
     const plan = { text: found ? String(found.text).slice(0, 400000) : null, analysis: A, format: fmt, sample: sample ? { topic: sample.topic, src: sample.src, num: sample.num, epigraph: sample.epigraph, questions: sample.questions.slice(0, 40).map(q => q.text) } : null, stages: st.stages, structureNote: st.note, textSource: found ? found.source : null, textUrl: found?.url || null, used: [] };
     // открытые и образовательные источники (параллельно, с ограничением по времени — урок не ждёт дольше 12 с)
-    if (p.subject === "lit" && (title || author)) {
+    if (biography) {
+      plan.biography = true;
+      plan.authorSources = await biographySources(p);
+    } else if (p.subject === "lit" && (title || author)) {
       const sur = author ? author.split(/\s|\./).filter(Boolean).pop() : "";
       const [wk, edu] = await Promise.all([wikiDeep(title, sur).catch(() => null), eduSearch(`${title ? "«" + title + "» " : ""}${author || ""}`.trim(), [title, sur].filter(Boolean)).catch(() => null)]);
       if (wk) { plan.workWiki = wk.text; plan.wikiUrl = wk.url; plan.wikiTitle = wk.title; }
@@ -434,7 +468,7 @@ const Variety = (() => {
     // все разработки уроков по произведению из встроенной базы — вопросы для поиска проблемного
     plan.sampleQs = samples.flatMap(sm => (sm.questions || []).map(q => ({ q: q.text || String(q), src: sm.src, topic: sm.topic }))).slice(0, 120);
     // методический набор урока литературы: фрагменты, вопросы с ответами, словарь, термины, выводы
-    if (p.subject === "lit" && typeof LitKit !== "undefined") { try { plan.kit = LitKit.build(p, plan); } catch (e) { console.warn("LitKit", e); } }
+    if (p.subject === "lit" && !biography && typeof LitKit !== "undefined") { try { plan.kit = LitKit.build(p, plan); } catch (e) { console.warn("LitKit", e); } }
     // профиль урока русского языка: свой формат для орфографии, пунктуации, синтаксиса, лексики, стилей…
     if (p.subject === "ru" && typeof RuKit !== "undefined") { try { plan.rukit = RuKit.build(p); const st2 = type.id !== "ctrl" && !/контрол/i.test(type.name || "") ? RuKit.stagesFor(plan.rukit) : null; if (st2) { plan.stages = st2; plan.structureNote = `урок-практикум (${plan.rukit.label.toLowerCase()})`; } } catch (e) { console.warn("RuKit", e); } }
     return plan;
@@ -651,6 +685,7 @@ ${G.map((g, i) => `| ${i + 1} | ${g.word} |  | ${L[i]}) ${G[order[i]].def} |`).j
   /* ---------- 9. Блок для ИИ: индивидуальность ---------- */
   function promptBlock(p, plan) {
     if (!plan) return "";
+    if (plan.biography) return "Построй урок на биографии и творческом пути автора. Используй хронологию, письма, воспоминания и оценки со ссылкой на источник. Не выдумывай цитаты, даты или произведения.";
     const A = plan.analysis;
     const facts = A ? [
       A.first && `первая строка: «${short(A.first, 90)}»`, A.last && `последняя: «${short(A.last, 90)}»`,
@@ -670,6 +705,6 @@ ${facts.length ? `- Находки в тексте (${A.source}): ${facts.join("
 - Не повторяй форматы прошлых уроков: ${H.lastFormats(3).join(", ") || "—"}.`;
   }
 
-  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
+  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, authorOverview, biographySources, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
 })();
 window.Variety = Variety;

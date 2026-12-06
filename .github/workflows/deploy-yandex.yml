@@ -50,7 +50,7 @@ jobs:
         if: ${{ inputs.accounts_only || inputs.slides_release }}
         run: |
           if [ "${{ inputs.slides_release }}" = "true" ]; then
-            echo "DEPLOY_FILES=js/ai.js js/app-part1.js js/app-part2.js js/deck.js js/devmode.js js/slides.js js/access.js sw.js index.html" >> "$GITHUB_ENV"
+            echo "DEPLOY_FILES=js/ai.js js/variety.js js/app-part1.js js/app-part2.js js/deck.js js/devmode.js js/slides.js js/access.js sw.js index.html" >> "$GITHUB_ENV"
           else
             echo "DEPLOY_FILES=$ACCOUNT_FILES" >> "$GITHUB_ENV"
           fi
