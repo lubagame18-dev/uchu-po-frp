@@ -1349,7 +1349,7 @@ ${JSON.stringify(frs)}`;
   /* Презентация по запросу учителя: пожелания к уроку (поле пожеланий, заметки) применяются к плану слайдов –
      нейросеть может убрать, добавить, переставить и переписать слайды; дословные тексты и упражнения не трогает. */
   async function aiWishes(cards, p, signal) {
-    const n = p.notes || {}, wish = [p.wishes, n.prompt, n.observe].map(x => String(x || "").trim()).filter(Boolean).join("\n");
+    const n = p.notes || {}, wish = typeof teacherDirections === "function" ? teacherDirections(p) : [p.wishes, n.prompt, ...(n.checklist || [])].filter(Boolean).join("\n");
     if (!wish || !window.UCHU?.configured?.() || typeof caps === "undefined") return cards;
     const locked = c => VERBATIM.has(c.kind) || WIDGETS.has(c.kind) || ["title", "board", "date"].includes(c.kind);
     const payload = cards.filter(c => c.on !== false).map(c => ({ id: c.id, kind: c.kind, title: c.title || "", lead: c.lead || "", points: c.points || [], locked: locked(c) }));
@@ -1373,12 +1373,13 @@ ${JSON.stringify(payload).slice(0, 14000)}`;
       for (const c of cards) if (byId.has(c.id) && (c.on === false || ["title", "date"].includes(c.kind))) out.splice(c.kind === "title" ? 0 : out.length, 0, c);
       const title = out.findIndex(c => c.kind === "title" && c.on !== false);
       if (title > 0) out.unshift(...out.splice(title, 1));
-      return out.length >= 3 ? out : cards;
+      return out.some(c => c.on !== false) ? out : cards;
     } catch (e) { if (e?.code === "cancelled") throw e; return cards; }
   }
   async function build(md, p, type, { ai = false, signal, o = opts() } = {}) {
     let cards = outline(md, p, type, o);
-    if (ai && !["genre", "movement", "theory"].includes(type?.id) && !p.plan?.works && !p.plan?.biography && !window.Variety?.authorOverview?.(p)) { cards = await condenseAi(cards, p, o.amount, signal); cards = await aiMnemo(cards, p).catch(() => cards); cards = await aiScheme(cards, p).catch(() => cards); cards = await aiLit(cards, p, signal).catch(() => cards); cards = await aiWishes(cards, p, signal).catch(() => cards); }
+    if (ai && !["genre", "movement", "theory"].includes(type?.id) && !p.plan?.works && !p.plan?.biography && !window.Variety?.authorOverview?.(p)) { cards = await condenseAi(cards, p, o.amount, signal); cards = await aiMnemo(cards, p).catch(() => cards); cards = await aiScheme(cards, p).catch(() => cards); cards = await aiLit(cards, p, signal).catch(() => cards); }
+    if (ai) cards = await aiWishes(cards, p, signal).catch(e => { if (e?.code === "cancelled") throw e; return cards; });
     cards = await mediaFill(cards).catch(() => cards);
     cards = filterGenreTests(prune(cards), p);
     return { cards, md: toMarkdown(cards, p) };
