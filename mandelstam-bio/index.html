@@ -381,6 +381,15 @@ p:last-child{margin-bottom:0}
 .bottle-art img{width:100%;transform:rotate(-6deg);filter:drop-shadow(0 22px 26px rgba(30,15,5,.4))}
 .bottle-art .seal{right:10%;bottom:4%}
 .bottle-art .hand{display:block;text-align:center;font-size:clamp(24px,2.4vw,30px);color:var(--oxblood);margin-top:6px;transform:rotate(-2deg)}
+.bottle-art{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;display:block;width:100%;text-align:center}
+.bottle-art:focus-visible{outline:2px dashed var(--oxblood);outline-offset:8px}
+.bottle-art img{transition:transform .7s cubic-bezier(.2,.8,.3,1.1)}
+.bottle-scene.is-open .bottle-art img{transform:rotate(5deg) translateY(-10px) scale(1.03)}
+.bottle-hint{display:block;text-align:center;font:400 15px/1.4 var(--display);letter-spacing:.04em;color:var(--muted);margin-top:4px}
+.letter-paper{transition:transform .95s cubic-bezier(.16,.84,.24,1.08),opacity .5s ease,filter .5s ease}
+.letter-paper.is-tucked{opacity:0!important;transform:translate(-26%,-45%) rotate(-10deg) scale(.55)!important;filter:blur(2px);pointer-events:none}
+.bottle-scene.is-open .letter-paper{opacity:1!important;transform:rotate(.7deg)!important;filter:none}
+@media (prefers-reduced-motion:reduce){.letter-paper,.bottle-art img{transition:none}}
 .letter-paper{position:relative;padding:clamp(22px,3vw,34px);transform:rotate(.7deg)}
 .bottle-quote{font:400 clamp(21px,2vw,26px)/1.42 var(--hand);color:var(--ink-2);border-left:3px solid rgba(108,42,35,.35);padding-left:18px;margin:0 0 16px}
 .bottle-quote cite{display:block;font:400 18px/1.4 var(--display);color:var(--muted);margin-top:8px;font-style:normal}
@@ -558,6 +567,8 @@ p:last-child{margin-bottom:0}
 
 /* ============ PRINT ============ */
 @media print{
+ .letter-paper.is-tucked{opacity:1!important;transform:none!important;filter:none!important;pointer-events:auto}
+ .bottle-hint{display:none!important}
  @page{margin:14mm}
  html{background:#fff}
  body{background:#fff!important;color:#000;font-size:11.5pt;line-height:1.5}
@@ -1492,12 +1503,13 @@ img{height:auto}
     </header>
 
     <div class="bottle-scene">
-      <div class="bottle-art reveal">
-        <img src="img/bottle-cut.png" alt="Бутылка с письмом внутри" width="900" height="375">
+      <button class="bottle-art reveal" type="button" id="finaleBottle" aria-expanded="false" aria-controls="finaleLetter">
+        <img src="img/bottle-cut.png" alt="Бутылка с письмом внутри. Нажмите, чтобы вытряхнуть письмо" width="900" height="375">
         <span class="seal" aria-hidden="true">М</span>
         <span class="hand">адресовано тому, кто найдет</span>
-      </div>
-      <div class="letter-paper paper torn reveal">
+        <span class="bottle-hint">нажмите на бутылку, чтобы вытряхнуть письмо</span>
+      </button>
+      <div class="letter-paper paper torn reveal" id="finaleLetter">
         <p class="letter-head">Письмо в бутылке · «О собеседнике», 1913</p>
         <blockquote class="bottle-quote">«Письмо, запечатанное в бутылке, адресовано тому, кто найдет ее. Нашел я. Значит, я и есть таинственный адресат».</blockquote>
         <form class="task" data-task="finale">
@@ -2352,6 +2364,19 @@ if("IntersectionObserver" in window){
     for(const item of items){if(item.isIntersecting){item.target.classList.add("in");io.unobserve(item.target)}}
   },{threshold:.1,rootMargin:"0px 0px -30px"});
   $$(".reveal").forEach(el=>io.observe(el));
+}
+
+/* ---------- finale bottle: letter falls out ---------- */
+const finaleBottle=$("finaleBottle"),finaleLetter=$("finaleLetter");
+if(finaleBottle&&finaleLetter){
+  finaleLetter.classList.add("is-tucked");
+  const setFinale=open=>{
+    finaleBottle.setAttribute("aria-expanded",open?"true":"false");
+    finaleBottle.closest(".bottle-scene").classList.toggle("is-open",open);
+    finaleLetter.classList.toggle("is-tucked",!open);
+    if(open)setTimeout(()=>{finaleLetter.scrollIntoView({behavior:"smooth",block:"center"});const ta=$("ta-finale");if(ta)setTimeout(()=>ta.focus({preventScroll:true}),500)},140);
+  };
+  finaleBottle.addEventListener("click",()=>setFinale(finaleBottle.getAttribute("aria-expanded")!=="true"));
 }
 
 /* ---------- boot ---------- */
