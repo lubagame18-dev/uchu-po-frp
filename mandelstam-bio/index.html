@@ -135,6 +135,13 @@ p:last-child{margin-bottom:0}
 .hero h1 span{display:block}
 .hero-sub{font:400 clamp(24px,2.1vw,34px)/1.24 var(--display);letter-spacing:.005em;color:var(--ink-2);margin:0 0 clamp(16px,2vw,24px);max-width:30ch;text-wrap:balance}
 .hero-sub em{font-style:italic;color:var(--oxblood)}
+.hero-question{font:400 clamp(20px,1.9vw,26px)/1.4 var(--display);color:var(--oxblood);max-width:34ch;margin:0 0 clamp(20px,2.4vw,30px);border-left:2px solid rgba(108,42,35,.45);padding-left:14px}
+.finale-envelope{position:absolute;right:-1%;left:auto;top:-5%;width:31%;transform:rotate(7deg);z-index:0;filter:drop-shadow(0 16px 22px rgba(40,22,6,.35))}
+.finale-envelope img{width:100%}
+.finale-envelope .hand{display:block;text-align:center;font:400 clamp(18px,1.5vw,23px)/1.2 var(--hand);color:var(--oxblood);margin-top:2px}
+.bottle-scene{position:relative}
+.bottle-art{position:relative;z-index:1}
+@media (max-width:720px){.finale-envelope{position:relative;right:auto;top:auto;left:auto;width:46%;margin:0 auto 8px;transform:rotate(4deg);order:-1}}
 .hero-hook{max-width:46ch;color:var(--ink-2);margin-bottom:clamp(22px,2.8vw,34px)}
 .hero-actions{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:clamp(24px,3vw,38px)}
 .hero-stage{position:relative;aspect-ratio:1/1.04;width:100%;max-height:640px;z-index:2}
@@ -992,6 +999,7 @@ img{height:auto}
         <h1 id="heroTitle"><span>Осип</span><span>Мандельштам</span></h1>
         <p class="hero-sub">Верность себе в эпоху <em>«века-волкодава»</em></p>
         <p class="hero-hook">Эпоха пыталась вычеркнуть его имя, а он оставил на стекле вечности свой узор. Этот урок собран из подлинных фотографий, стихов и одного письма, которое не успели отправить.</p>
+        <p class="hero-question">Вопрос урока: что помогает человеку сохранить себя, когда эпоха требует обратного?</p>
         <div class="hero-actions">
           <a class="btn btn--primary" href="#scene-1">Начать урок</a>
         </div>
@@ -1003,12 +1011,7 @@ img{height:auto}
         <div class="portrait-mat" aria-hidden="true"></div>
         <div class="portrait-art"><img src="img/portret-cut.png?v=3" alt="Осип Мандельштам в молодости: темный пиджак, белый воротник, галстук-бабочка" width="606" height="792"></div>
         <p class="portrait-caption">Осип Мандельштам, 1914 год. Фото неизвестного автора. Wikimedia Commons, public domain.</p>
-        <div class="hero-envelope" aria-hidden="true"><img src="img/envelope-cut.png" alt=""><span class="hand">1911 · трудный факт</span></div>
-        <button class="bottle-btn" id="heroBottle" type="button" data-modal="tpl-letter-question" aria-haspopup="dialog" aria-label="Открыть письмо в бутылке">
-          <img src="img/bottle-cut.png" alt="Стеклянная бутылка с запиской внутри" width="900" height="375">
-          <span class="bottle-label">Письмо в бутылке · нажмите</span>
-        </button>
-        <span class="seal hero-seal" aria-hidden="true">М</span>
+                <span class="seal hero-seal" aria-hidden="true">М</span>
         <span class="stamp stamp--round hero-stamp--round" aria-hidden="true">АРХИВ<small>ДЕЛО 11</small></span>
         <span class="stamp hero-stamp--line" aria-hidden="true">1891 · 1938</span>
         <span class="hero-years" aria-hidden="true">1891<br>1938</span>
@@ -1517,6 +1520,7 @@ img{height:auto}
     </header>
 
     <div class="bottle-scene">
+      <div class="finale-envelope" aria-hidden="true"><img src="img/envelope-cut.png" alt=""><span class="hand">1911 · трудный факт</span></div>
       <button class="bottle-art reveal" type="button" id="finaleBottle" aria-expanded="false" aria-controls="finaleLetter">
         <img src="img/bottle-cut.png" alt="Бутылка с письмом внутри. Нажмите, чтобы вытряхнуть письмо" width="900" height="375">
         <span class="seal" aria-hidden="true">М</span>
@@ -1525,6 +1529,7 @@ img{height:auto}
       </button>
       <div class="letter-paper paper torn reveal" id="finaleLetter">
         <p class="letter-head">Письмо в бутылке · «О собеседнике», 1913</p>
+        <p class="hand">«За радость тихую дышать и жить<br>Кого, скажите, мне благодарить?»</p>
         <blockquote class="bottle-quote">«Письмо, запечатанное в бутылке, адресовано тому, кто найдет ее. Нашел я. Значит, я и есть таинственный адресат».</blockquote>
         <form class="task" data-task="finale">
           <p class="task-title">Кому адресовано это письмо?</p>
