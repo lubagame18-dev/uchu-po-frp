@@ -1349,7 +1349,7 @@ ${JSON.stringify(frs)}`;
   /* Презентация по запросу учителя: пожелания к уроку (поле пожеланий, заметки) применяются к плану слайдов –
      нейросеть может убрать, добавить, переставить и переписать слайды; дословные тексты и упражнения не трогает. */
   async function aiWishes(cards, p, signal) {
-    const n = p.notes || {}, wish = typeof teacherDirections === "function" ? teacherDirections(p) : [p.wishes, n.prompt, ...(n.checklist || [])].filter(Boolean).join("\n");
+    const n = p.notes || {}, wish = typeof teacherDirections === "function" ? teacherDirections(p) : [p.wishes, n.prompt, n.observe, ...(n.checklist || [])].filter(Boolean).join("\n");
     if (!wish || !window.UCHU?.configured?.() || typeof caps === "undefined") return cards;
     const locked = c => VERBATIM.has(c.kind) || WIDGETS.has(c.kind) || ["title", "board", "date"].includes(c.kind);
     const payload = cards.filter(c => c.on !== false).map(c => ({ id: c.id, kind: c.kind, title: c.title || "", lead: c.lead || "", points: c.points || [], locked: locked(c) }));
