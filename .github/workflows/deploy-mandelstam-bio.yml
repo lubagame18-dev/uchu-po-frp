@@ -8,7 +8,6 @@ on:
       - 'mandelstam-bio/worksheets/**'
       - 'mandelstam-bio/img/**'
       - 'mandelstam-bio/fonts/**'
-      - 'mandelstam-bio/video/**'
       - '.github/workflows/deploy-mandelstam-bio.yml'
   workflow_dispatch:
 permissions:
@@ -82,7 +81,7 @@ jobs:
               --endpoint-url https://storage.yandexcloud.net \
               --content-type image/jpeg --cache-control 'public, max-age=3600' --no-progress
           done
-      - name: Upload local fonts and lesson video
+      - name: Upload local fonts
         run: |
           set -euo pipefail
           aws s3 cp mandelstam-bio/fonts/fonts.css \
@@ -95,14 +94,6 @@ jobs:
               --endpoint-url https://storage.yandexcloud.net \
               --content-type 'font/woff2' --cache-control 'public, max-age=86400' --no-progress
           done
-          aws s3 cp mandelstam-bio/video/mandelstam_video.mp4 \
-            s3://uchu-po-frp.ru/mandelstam-bio/video/mandelstam_video.mp4 \
-            --endpoint-url https://storage.yandexcloud.net \
-            --content-type 'video/mp4' --cache-control 'public, max-age=86400' --no-progress
-          aws s3 cp mandelstam-bio/video/poster.jpg \
-            s3://uchu-po-frp.ru/mandelstam-bio/video/poster.jpg \
-            --endpoint-url https://storage.yandexcloud.net \
-            --content-type 'image/jpeg' --cache-control 'public, max-age=86400' --no-progress
       - name: Upload only biography page
         run: |
           aws s3 cp mandelstam-bio/index.html s3://uchu-po-frp.ru/mandelstam-bio/index.html \
@@ -132,8 +123,6 @@ jobs:
             [ -e "$font" ] || continue
             aws s3api head-object --bucket uchu-po-frp.ru --key "$font" --endpoint-url https://storage.yandexcloud.net --query 'ContentLength' --output text
           done
-          aws s3api head-object --bucket uchu-po-frp.ru --key "mandelstam-bio/video/mandelstam_video.mp4" --endpoint-url https://storage.yandexcloud.net --query 'ContentLength' --output text
-          aws s3api head-object --bucket uchu-po-frp.ru --key "mandelstam-bio/video/poster.jpg" --endpoint-url https://storage.yandexcloud.net --query 'ContentLength' --output text
           aws s3api head-object --bucket uchu-po-frp.ru --key "mandelstam-bio/audio/bach-bwv645-excerpt.mp3" --endpoint-url https://storage.yandexcloud.net --query '{Length:ContentLength,Type:ContentType}' --output json
           http=$(curl -L --connect-timeout 10 --max-time 25 -sS -o "$RUNNER_TEMP/mandel-live.html" -w '%{http_code}' 'https://uchu-po-frp.ru/mandelstam-bio/index.html' || true)
           echo "Public page HTTP status: $http"
