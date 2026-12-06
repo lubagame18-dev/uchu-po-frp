@@ -180,7 +180,7 @@ const LessonNotes = (() => {
       explained.add(item.label);
       return true;
     }).map(item => item.note);
-    let ex = 0, fragDone = false;
+    let ex = 0, fragDone = false, impressionsDone = false;
     st.forEach((S, i) => {
       const { c, name, min, t, side } = S, T = talk(c[1] || ""), students = ru ? strip(c[2]) : "";
       const short = name.split(/[(]/)[0].trim();
@@ -237,6 +237,10 @@ const LessonNotes = (() => {
           const firstQ = qa[0] ? (qa[0].steps ? qa[0].steps[0] : qa[0].q) : "";
           out += X.box("Установка на чтение", [`Прочитаем ${f.part ? "эту часть" : "фрагмент"}${f.whole ? "" : ` (строки ${f.from}–${f.to})`}.${firstQ ? ` Обратите внимание, чтобы потом ответить: ${clean(firstQ)}` : ""}`]);
           out += X.box(`Отрывок ${f.n}. ${f.label}`, excerpt(f.text));
+          if (!impressionsDone && window.Variety?.impressionsLines) {
+            out += X.box("Первые впечатления после слушания", Variety.impressionsLines());
+            impressionsDone = true;
+          }
           if (f.why) out += X.row("Зачем читаем отрывок", [f.why]);
           const context = contexts.get(f.n);
           const words = wordNotes(context);
@@ -257,6 +261,10 @@ const LessonNotes = (() => {
           const whole = fr[0].whole || fr[0].part;
           const body = whole ? fr.map(f => f.text).join("\n\n") : fr[0].text;
           out += X.box(whole ? "Текст для чтения (дословно)" : `Отрывок для первого чтения: ${fr[0].label} (дословно)`, excerpt(body));
+          if (window.Variety?.impressionsLines) {
+            out += X.box("Первые впечатления после слушания", Variety.impressionsLines());
+            impressionsDone = true;
+          }
           const words = (whole ? fr : fr.slice(0, 1)).flatMap(f => wordNotes(contexts.get(f.n)));
           if (words.length) out += X.row("Пояснения при чтении", words);
           if (!whole && fr.length > 1) out += X.box("Остальные отрывки", [`Читаем по ходу анализа (этап «Аналитический блок»): ${fr.slice(1).map(f => f.label).join("; ")}.`]);

@@ -1045,6 +1045,8 @@ function lessonPrompt(p, doc, text, anchor = "") {
   const opening = window.Subjects?.opening?.(p);
   if (scenario) text += "\n\n## Сценарий выбранного типа урока\n" + scenario;
   if (opening) text += "\n\n## Обязательное начало урока\n" + opening;
+  if (p.subject === "lit" && ["design", "conspect", "lesson"].includes(doc) && window.Variety &&
+      !p.plan?.biography && !Variety.authorOverview(p)) text += "\n\n" + Variety.impressionsRule;
   if (doc === "conspect") text += "\n\nФормат техкарты: две таблицы, общая информация и одноколоночное блочно-модульное описание. Помести все задания, объяснения, источники и домашнюю работу в строки второй таблицы. После таблицы ничего не добавляй.";
   text += lessonFormatRules(p, doc) + documentFormatRules(p);
   return window.LessonQuality ? LessonQuality.compose(text, p, doc, anchor) : text;
@@ -3699,12 +3701,32 @@ function insertSavedLessonTexts(L) {
     const title = String(work.title || "").replace(/[\r\n]+/g, " ").trim();
     if (!text || !title) continue;
     const heading = "### Текст произведения · «" + title + "»";
-    if (md.includes(heading) || (plain(text) && found.includes(plain(text)))) continue;
+    const questions = window.Variety?.impressionsBlock?.(title) || "";
+    const questionHeading = window.Variety?.impressionsHeading?.(title);
+    const includeQuestions = questions && !md.includes(questionHeading);
+    const existing = md.indexOf(heading);
+    if (existing >= 0) {
+      if (includeQuestions) {
+        const after = existing + heading.length;
+        const next = md.slice(after).search(/^#{1,3}[ \t]/m);
+        const index = next < 0 ? md.length : after + next;
+        insertions.set(index, [...(insertions.get(index) || []), questions]);
+      }
+      continue;
+    }
+    if (plain(text) && found.includes(plain(text))) {
+      if (includeQuestions) {
+        const stage = stages.find(match => plain(match[0]).includes(plain(title)));
+        const index = stage ? (stages.find(match => match.index > stage.index)?.index ?? md.length) : md.length;
+        insertions.set(index, [...(insertions.get(index) || []), questions]);
+      }
+      continue;
+    }
     const lines = text.split(/\r?\n/).map(line => line ? "> " + line + "  " : ">").join("\n");
     const source = /^https?:\/\//i.test(work.url || "")
       ? `\n\n[Источник](${work.url.replace(/\)/g, "%29").replace(/\s/g, encodeURIComponent)})`
       : work.source ? "\n\nИсточник — " + work.source : "";
-    const section = `${heading}\n\n${lines}${source}`;
+    const section = `${heading}\n\n${lines}${source}${includeQuestions ? "\n\n" + questions : ""}`;
     const titleKey = plain(title);
     const stage = titleKey && stages.find(match => plain(match[0]).includes(titleKey));
     if (stage) {
