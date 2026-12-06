@@ -18,12 +18,12 @@ const artwork = {
   }]
 };
 
-function setup(fetch, people) {
+function setup(fetch, people, browser = {}) {
   const saved = new Map();
   const ctx = vm.createContext({
     window: { UCHU_PEOPLE: people ? { people } : undefined }, document: { addEventListener() {}, createElement: () => ({ getContext: () => ({}) }) }, URLSearchParams, AbortSignal, fetch, debounce: fn => fn,
     uid: () => String(saved.size + 1),
-    Store: { put: async (_table, id, blob) => saved.set(id, blob) }
+    ...browser, Store: { put: async (_table, id, blob) => saved.set(id, blob) }
   });
   const Media = vm.runInContext("const Media = " + mediaCode + "\nMedia", ctx);
   const editor = vm.runInContext("const SlideEditor = " + slidesCode + "\nSlideEditor", ctx);
@@ -121,4 +121,39 @@ test("дубли распознаются по одному файлу Вики�
   const used = new Set(["visual:" + reference]);
   assert.equal(Media.similarImage("1111" + reference.slice(4), used), true);
   assert.equal(Media.similarImage("10".repeat(32), used), false);
+});
+
+test("проверка получает пиксели и предметный промпт и запоминает отклонённый кадр", async () => {
+  const calls = [];
+  const { Media } = setup(undefined, undefined, {
+    window: { AI: { imageReviewAvailable: () => true, reviewImage: async (...args) => {
+      calls.push(args);
+      return '{"verdict":"reject","observed":"Канцелярская папка вместо лабораторной установки"}';
+    } } },
+    createImageBitmap: async () => ({ width: 900, height: 600, close() {} }),
+    document: { addEventListener() {}, createElement: () => ({
+      getContext: () => ({ fillRect() {}, drawImage() {} }),
+      toDataURL: () => "data:image/jpeg;base64,QUJD"
+    }) }
+  });
+  const review = Media.imageReviewer({ subject: "chem", topic: "Перегонка" });
+  const hit = { url: "https://example.com/image.jpg", title: "Неверная подпись" };
+  assert.equal(await review(new Blob(), hit, "перегонная установка", "Разделение смесей"), "reject");
+  assert.equal(await review(new Blob(), hit, "перегонная установка", "Разделение смесей"), "reject");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /состав вещества/);
+  assert.match(calls[0][0], /Разделение смесей/);
+  assert.match(calls[0][1], /^data:image\/jpeg;base64,/);
+});
+
+test("кандидат, отклонённый анализом изображения, не вставляется", async () => {
+  const { Media, saved } = setup(async input => {
+    const url = new URL(input);
+    if (url.hostname.endsWith("wikipedia.org")) return Response.json({ query: { pages: { 1: { title: "Байкал", pageimage: "Lake Baikal.jpg" } } } });
+    if (url.hostname === "commons.wikimedia.org") return Response.json({ query: { pages: { 1: artwork } } });
+    return new Response(new Blob(["image data"], { type: "image/jpeg" }));
+  });
+  assert.equal(await Media.findIllustration("Байкал", { review: async () => "reject" }), null);
+  assert.equal(saved.size, 0);
+  assert.equal((await Media.findIllustration("Байкал", { review: async () => "accept" })).hit.verified, "deepseek");
 });
