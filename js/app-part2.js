@@ -1447,12 +1447,7 @@ function densityBlock(p) {
 - Для каждого этапа — конкретный вопрос, задание и полный ответ; не писать «работа с учебником» без переданного текста.
 - Отдели факт от оценки; покажи 2 точки зрения, если тема спорная.`;
   if (subj.startsWith("lit")) {
-    if (p.plan?.biography || window.Variety?.authorOverview?.(p)) return `
-## Биография и творческий путь автора
-- Построй хронологию подтверждённых в источниках событий и свяжи их с этапами творчества.
-- Для работы с источником подбирай письма, воспоминания или высказывания о писателе, если есть достоверная атрибуция. Указывай автора высказывания, название источника и ссылку.
-- Дословные цитаты используй только из переданных материалов. Где цитаты нет, дай пересказ с указанием источника. Отличай факт от оценки.
-- Не придумывай сюжет, героев или эпизоды для обзорной темы. Задания строй на сравнении источников и интерпретации подтверждённых фактов.`;
+    if (window.Variety && (p.plan?.biography || Variety.authorOverview(p))) return "\n" + Variety.biographyPrompt(p);
     const verse = !!(p.plan?.analysis?.verse || /стих|поэм|баллад|лирик|ода|элеги|сонет|песн/i.test(String(p.topic || "")));
     const noText = !p.plan?.text || p.textSkip;
     const textRule = noText ? "Текст произведения НЕ передан: не вставляй цитаты и не делай вид, что текст есть; работай по сюжету, героям, конфликту и контексту, без выдуманных страниц и пустых заглушек." : "Цитаты — только из переданного текста; номера страниц и глав не выдумывай.";
@@ -1484,7 +1479,23 @@ function densityBlock(p) {
 - Не менее 5–7 заданий с полным текстом и ответами.
 - Не писать «работа с учебником», «беседа по тексту», «упр. №», если конкретный текст/страница не переданы.`;
 }
+function biographyDocumentPrompt(p, doc, type, anchor = "") {
+  const format = doc === "conspect"
+    ? "Сделай техкарту. Для каждого этапа укажи время, действия учителя и учеников, материал и критерий результата. Сумма времени равна длительности урока."
+    : doc === "worksheet"
+      ? "Сделай рабочий лист ученика. Помести материал источников перед заданиями, оставь место для ответов и вынеси критерии в конец."
+      : "Сделай конспект учителя с тем же вопросом, этапами, источниками, заданиями и ожидаемыми ответами, что в техкарте.";
+  return lessonPrompt(p, doc, [
+    format, paramsBlock(p), Variety.biographyPrompt(p),
+    window.Notes ? Notes.promptBlock(p) : "",
+    doc === "conspect" ? techmapFrpPrompt(p, type) : "",
+    p.design ? "Замысел урока: " + p.design : "",
+    p.wishes ? "Пожелания учителя: " + p.wishes : "",
+    anchor ? "Опора для согласования материалов:\n" + anchor.slice(0, 11000) : ""
+  ].filter(Boolean).join("\n\n"), anchor);
+}
 function promptConspect(p) {
+  if (p.plan?.biography) return biographyDocumentPrompt(p, "conspect", p.type);
   const ru = p.subject === "ru", cols = ru ? KB.ru.techmap.columns : KB.lit.techmapColumns;
   return lessonPrompt(p,"conspect", (window.TeacherRules ? TeacherRules.brief(p, "techmap") + "\n\n" : "") + (window.Dossier ? Dossier.build(p) + "\n\n" : "") + `Ты — ведущий методист: русский язык и литература, ФГОС, ФРП. Составь конспект урока в форме технологической карты.
 
@@ -1659,6 +1670,7 @@ ${schemeBrief(p, "slides")}
 Выдай только Markdown презентации.`);
 }
 function promptWorksheet(p, conspect) {
+  if (p.plan?.biography) return biographyDocumentPrompt(p, "worksheet", p.type, conspect);
   const ru = p.subject === "ru", exam = p.control !== "school" ? KB.exams[p.control] : null;
   const mech = ru ? KB.ru.mechanics.filter(m => gradeIn(m.grades, p.grade) && !/^(lingEssay|speech|creative)$/.test(m.id)) : [];
   const lvl2 = exam ? `Повышенный уровень (${exam.label})` : "Повышенный уровень";
@@ -2796,6 +2808,7 @@ ${typeof SUBJECT_METHOD !== "undefined" && SUBJECT_METHOD[p.subject] ? `Пред
 Не пиши сам конспект – только замысел. Не выдумывай факты, даты, формулы и цитаты: опирайся на переданные данные и достоверные базовые знания, вычисления перепроверь.${densityBlock(p)}`);
 }
 function pluginPrompt(f, p, type, md, PL, anchor = "") {
+  if (p.plan?.biography) return biographyDocumentPrompt(p, f, type, anchor);
   const pageBased = window.LessonQuality?.pages(p).length > 0;
   const formats = {conspect:"технологическую карту: таблица общей информации и таблица этапов с действиями учителя и учеников, материалом, ответами и минутами",lesson:"подробный конспект для учителя: мини-план, объяснение, ход урока, полные задания, ответы и домашнее задание",worksheet:"рабочий лист ученика на A4: число страниц по объёму, полные условия и зоны ответа, без реплик учителя; ключи только отдельным приложением"};
   const F = pageBased ? window.Subjects?.frp?.(p.subject,p) : null;
@@ -2834,6 +2847,10 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
     else if (p.find) toast(p.web?.reason === "no_keys" ? "Поиск по источникам не настроен на сервере (нужен ключ Яндекс-поиска)." : "По запросу в образовательных источниках ничего не нашлось.", 7000);
     state.gen = null;
   }
+  if (window.Variety?.authorOverview?.(p) && !p.plan?.biography) {
+    p.plan = { biography: true, authorSources: p.authorSources || [], stages: Variety.biographyMethod(p).stages.map(s => s.title) };
+  }
+  if (p.plan?.biography) rememberVerbatim(L, p);
   prepareAssessment(L, p, type, PL);
   // методический замысел урока (только с нейросетью): одна короткая генерация – дальше все документы следуют ему
   if (useAi && !p.design && (window.AI ? AI.configured() : caps.sample)) {
@@ -2841,7 +2858,7 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
     catch (e) { if (e?.code === "cancelled" || lessonProviderDown(e) || lessonAccessFailed(e)) throw e; } finally { state.gen = null; }
   }
   const withWeb = (f, md) => p.web?.items?.length && PL.hasOwn?.(p) && ["conspect", "lesson"].includes(f) ? md + "\n" + Subjects.webBlock(p) : md;
-  const draft0 = f => f === "control" && p.assessment ? p.assessment.md : f === "conspect" ? PL.conspect(p, type) : f === "lesson" ? withTaskBlocks(window.Layout ? Layout.restyle(PL.lesson(p, type), p, type) : PL.lesson(p, type), p) : f === "worksheet" ? convWs(window.isPracticalTopic?.(p) && window.practicalWorksheet ? window.practicalWorksheet(p) : PL.worksheet(p, type), p) : f === "slides" ? "" : (f === "memo" ? convMemo(window.Schemes ? Schemes.inject(PL.extra(f, p, type, p.extra || {}), p.subject, p.topic) : PL.extra(f, p, type, p.extra || {}), p) : PL.extra(f, p, type, p.extra || {}));
+  const draft0 = f => p.plan?.biography && ["conspect", "lesson", "worksheet"].includes(f) ? buildDocNoAi(f, L, p, type) : f === "control" && p.assessment ? p.assessment.md : f === "conspect" ? PL.conspect(p, type) : f === "lesson" ? withTaskBlocks(window.Layout ? Layout.restyle(PL.lesson(p, type), p, type) : PL.lesson(p, type), p) : f === "worksheet" ? convWs(window.isPracticalTopic?.(p) && window.practicalWorksheet ? window.practicalWorksheet(p) : PL.worksheet(p, type), p) : f === "slides" ? "" : (f === "memo" ? convMemo(window.Schemes ? Schemes.inject(PL.extra(f, p, type, p.extra || {}), p.subject, p.topic) : PL.extra(f, p, type, p.extra || {}), p) : PL.extra(f, p, type, p.extra || {}));
   const draft = f => withWeb(f, draft0(f));
   const shown = f => (hideTech && f === "conspect") ? (formats.find(x => x !== "conspect") || f) : f;
   try {
@@ -2853,7 +2870,7 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
       let md = draft(f);
       if (f === "slides" && window.Deck) {
         autoTheme(L, p);
-        const originals = Deck.localImages(deckCardsExtras(convCards(PL.cards(p, type), p), p), p);
+        const originals = p.plan?.biography ? Deck.outline("", p, type) : Deck.localImages(deckCardsExtras(convCards(PL.cards(p, type), p), p), p);
         let cards = originals;
         const count = list => list.filter(c => !["title", "hw", "goal", "board"].includes(c.kind)).length;
         const source = L.docs.lesson || L.docs.conspect || L.tech;
@@ -2863,13 +2880,13 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
             if (count(alt) > count(cards)) cards = Deck.preserveTools(alt, originals);
           } catch (e) { console.warn("thin deck", e); }
         }
-        if (useAi && source) {
+        if (useAi && source && !p.plan?.biography) {
           try {
             const alt = await aiDeckFromLesson(source, p, state.gen.ctl.signal);
             if (alt && count(alt) >= 4) cards = Deck.preserveTools(alt, cards);
           } catch (e) { if (e?.code === "cancelled" || lessonProviderDown(e) || lessonAccessFailed(e)) throw e; console.warn("ai deck", e); }
         }
-        if (useAi && p.wishes && Deck.aiWishes) {
+        if (useAi && p.wishes && Deck.aiWishes && !p.plan?.biography) {
           const refined = await Deck.aiWishes(cards, p, state.gen.ctl.signal).catch(() => cards);
           cards = Deck.preserveTools(refined, cards);
         }
@@ -3080,6 +3097,7 @@ function buildDocNoAi(f, L, p, type) {
 }
 /* v5.4: для презентации «как в Gamma» запоминаем дословные тексты: упражнения целиком и стихотворение по строфам */
 function rememberVerbatim(L, p) {
+  if (p.plan?.biography) L.planFull = { biography: true, authorSources: p.plan.authorSources || [] };
   if (p.exFull?.length) L.exFull = p.exFull;
   const A = p.plan?.analysis;
   if (A?.verse && A.stanzas?.length) L.planFull = { analysis: { verse: true, stanzas: A.stanzas }, textSource: p.plan.textSource || null };

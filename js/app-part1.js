@@ -1648,7 +1648,7 @@ const Engine = (() => {
     const pick = (id, why) => ({ ...LIT_TYPE(id), reason: why });
     if (/выразительн[A-Za-z0-9_А-Яа-яЁё]* чтени|наизусть/.test(t)) return pick("performative", "в теме — выразительное чтение");
     if (/поэт и поэзи|тема поэта|поэта и поэзии|назначени[A-Za-z0-9_А-Яа-яЁё]* поэт|поэт и врем/.test(t)) return pick("problem", "тема о назначении поэта — проблемный урок");
-    if (/жизн|биограф|творческ[A-Za-z0-9_А-Яа-яЁё]* путь|слово о |очерк|личност|судьба (поэт|писател)/.test(t) || (/^[а-яё]\.\s?[а-яё]?\.?\s?[а-яё]+\.?$/i.test(topic.trim()))) return pick("bio", "тема о жизни и творчестве писателя");
+    if (window.Variety?.authorOverview?.({ subject, topic }) || /жизн|биограф|творческ[A-Za-z0-9_А-Яа-яЁё]* путь|слово о |очерк|личност|судьба (поэт|писател)/.test(t) || (/^[а-яё]\.\s?[а-яё]?\.?\s?[а-яё]+\.?$/i.test(topic.trim()))) return pick("bio", "тема о жизни и творчестве писателя");
     if (EPIC.some(w => t.includes(w)) || /роман|повест|рассказ|поэм|комеди|драм|трагеди|пьес|сказк|былин|басн/.test(t)) {
       if (/эпизод|глав|сцен|образ|геро|характер|поединок|дуэл/.test(t) || !first) return pick("commented", first ? "в теме — эпизод или образ героя" : `${lessonLabel(n)} по произведению — комментированное чтение эпизодов`);
       return pick("epic", "первый урок по крупному произведению — обзор");
@@ -1810,6 +1810,16 @@ const Engine = (() => {
     return `| ${stage} (${mins} мин) | ${br ? `🔗 *Переход:* «${br}»<br>` : ""}${t.map(x => cellSafe(fill(x, p))).join("<br>")}${extras.teacher ? "<br>" + extras.teacher : ""} | ${kl?.s || tpl.s} | ${why ? `**Зачем:** ${why}.<br>` : ""}${tpl.u}${extras.task ? "<br><br>" + extras.task : ""} |`;
   }
   function litStageRow(stage, p, mins, extra) {
+    if (p.plan?.biography && window.Variety) {
+      const bio = Variety.biographyMethod(p);
+      const step = bio.stages.find(s => s.title === stage);
+      if (step) {
+        const supplied = stage === "Эпоха и лента жизни" ? bio.facts : stage === "Чтение источника" ? [bio.evidence].filter(Boolean) : [];
+        const refs = supplied.length ? [...supplied, bio.reference] : [];
+        const detail = [stage === bio.stages[0].title ? bio.question : "", step.task, ...refs].filter(Boolean).map(cellSafe).join("<br>");
+        return `| ${stage} (${mins} мин) | ${detail} | ${cellSafe(step.result)} | ${step.method} |`;
+      }
+    }
     const add = extra ? `<br>— ${cellSafe(short(extra.t, 260))} *(${extra.src})*` : "";
     const students = /чтен|беседа|анализ|сопостав/i.test(stage)
       ? "Читают фрагмент, отвечают с опорой на цитату."
@@ -1902,18 +1912,18 @@ const Engine = (() => {
     const onTopic = q => sameWork(q.text) && gradeOk(q.source) && !(typeof Learn !== "undefined" && Learn.offTopic?.(q.text, p.topic));
     const litQs = LB ? [...LB.questions.filter(onTopic).map(q => ({ t: q.text, src: q.source })), ...LB.lessons.flatMap(l => l.questions.filter(t => onTopic({ text: t, source: l.title })).map(t => ({ t, src: "разработка: " + l.title })))] : [];
     const stages = [...(p.plan?.stages || type.stages)];
-    const reviewMinutes = !ru && type.id !== "ctrl" ? Math.min(3, Math.floor(p.duration / 10)) : 0;
+    const reviewMinutes = !ru && !p.plan?.biography && type.id !== "ctrl" ? Math.min(3, Math.floor(p.duration / 10)) : 0;
     const mins = splitMinutes(stages, p.duration - reviewMinutes, ru);
     if (reviewMinutes) { stages.splice(1, 0, "Короткое повторение"); mins.splice(1, 0, reviewMinutes); }
     const goal = ru && p.plan?.rukit?.goal ? p.plan.rukit.goal : ru ? ({ onz: `сформировать представление о теме «${p.topic}» и научить применять новое правило`, refl: `закрепить умения по теме «${p.topic}», выявить и устранить типичные ошибки`, sys: `обобщить и систематизировать знания по теме «${core(p.topic)}»`, ctrl: `проверить уровень освоения темы «${core(p.topic)}»`, speech: `научить создавать текст по теме «${p.topic}»`, text: `научить анализировать текст с опорой на тему «${p.topic}»`, workshop: `организовать самостоятельное открытие знания по теме «${p.topic}»` }[type.id] || `освоить тему «${p.topic}»`)
       : ({ bio: `познакомить с жизнью и творческим путём автора в связи с эпохой (тема «${p.topic}») и подготовить к чтению его произведений`, lyric: `научить анализировать лирическое стихотворение: тема, идея, лирический герой, образы, средства выразительности (тема «${p.topic}»)`, lyricTheme: `сопоставить несколько стихотворений и сформулировать сквозную мысль автора (тема «${p.topic}»)`, commented: `научить медленному, комментированному чтению текста (тема «${p.topic}»)`, epic: `дать представление о композиции, конфликте и системе персонажей произведения (тема «${p.topic}»)`, performative: `научить выразительному чтению с опорой на анализ текста (тема «${p.topic}»)`, problem: `исследовать проблемный вопрос урока на материале текстов и документов эпохи (тема «${p.topic}»)` }[type.id] || `организовать осмысленное чтение и анализ (тема «${p.topic}»)`);
     let md = `# ${p.topic}\n\n**Класс:** ${p.grade} · **Предмет:** ${ru ? "Русский язык" : "Литература"} · **Тип урока:** ${type.name} · **Урок по теме:** ${lessonLabel(p.lessonNo)} · **Длительность:** ${p.duration} мин\n\n`;
     md += `**Цель:** ${goal}.\n\n**Задачи:**\n\n- Обучающая: ${ru ? "освоить понятия и правила темы, научиться применять их на практике" : type.id === "bio" ? "узнать узловые события жизни автора и связать их с его произведениями" : "выявить особенности содержания и формы произведения"}.\n- Развивающая: развивать умение анализировать, сравнивать и обобщать языковой и литературный материал.\n- Воспитательная: формировать интерес к ${ru ? "русскому языку" : "чтению"} и бережное отношение к слову.\n\n`;
-    md += `**Оборудование:** ${ru ? "учебник, рабочие тетради, презентация, рабочий лист" : "тексты произведения, презентация, рабочий лист"}.\n\n`;
+    md += `**Оборудование:** ${ru ? "учебник, рабочие тетради, презентация, рабочий лист" : p.plan?.biography ? "биографическая справка, презентация, рабочий лист" : "тексты произведения, презентация, рабочий лист"}.\n\n`;
     if (LB?.part) md += `**Опора в учебнике:** ${LB.part.source}, раздел «${LB.part.title}», с. ${LB.part.from} и далее.\n\n`;
     if (p.plan?.structureNote) md += `**Структура урока:** ${p.plan.structureNote}.\n\n`;
     if (p.plan?.textSource) md += `**Текст для анализа:** ${p.plan.textSource}${p.plan.textUrl ? ` ([открыть](${p.plan.textUrl}))` : ""}. Вопросы урока построены по этому тексту.\n\n`;
-    else if (!ru && p.plan) md += `> ⚠️ ВАЖНО: текст произведения не найден ни во встроенной базе, ни в Викитеке. Вопросы составлены по теме; чтобы вопросы опирались на цитаты, вставьте текст в «Заметки к уроку» и соберите урок ещё раз.\n\n`;
+    else if (!ru && p.plan && !p.plan.biography) md += `> ⚠️ ВАЖНО: текст произведения не найден ни во встроенной базе, ни в Викитеке. Вопросы составлены по теме; чтобы вопросы опирались на цитаты, вставьте текст в «Заметки к уроку» и соберите урок ещё раз.\n\n`;
     if (p.plan?.format && !ru) md += `**Формат урока:** ${p.plan.format.name.toLowerCase()} (этап «Творческое задание»).\n\n`;
     if (window.Notes) md += Notes.conspectBlock(p);
     md += `---\n\n<!--RESULTS-->\n\n---\n\n## План урока\n\n`;
@@ -1951,8 +1961,8 @@ const Engine = (() => {
     if (ru && window.RuKit && p.plan?.rukit) md += RuKit.conspectMd(p.plan.rukit) + "\n";
     if (false) { const ed = p.plan.edu.slice(0, 5); md += `\n## Опора из источников (для учителя)\n\n${ed.map(r => `- **${r.domain}** — [${(r.title || r.url).replace(/[\[\]]/g, "").slice(0, 90)}](${r.url})${r.questions?.[0] ? `  \n  Вопрос коллег: «${r.questions[0].slice(0, 160)}»` : r.snippet ? `  \n  ${r.snippet.slice(0, 180)}…` : ""}`).join("\n")}\n\n*Короткие выдержки — полные разработки и тренажёры по ссылкам.*\n\n`; }
     if (!ru && obs.length) md += `> 💡 ВАЖНО: наблюдения по тексту (${A5.source}) — ${obs.join("; ")}.\n\n`;
-    md += rules.length ? rules.map(r => `> 💡 ВАЖНО: ${r.text} *(${r.source})*`).join("\n\n") : (!ru && obs.length ? "" : ru && p.plan?.rukit?.theory?.length ? "" : `> 💡 ВАЖНО: ⟦${ru ? "правило урока — сформулируйте по учебнику; справка — в разделе «Из открытых источников»" : "ключевой вывод урока"}⟧`);
-    if (!ru) md += `\n\n> 🔍 ПОДТЕКСТ: ⟦главный скрытый смысл — сформулируйте после анализа текста⟧`;
+    if (!p.plan?.biography) md += rules.length ? rules.map(r => `> 💡 ВАЖНО: ${r.text} *(${r.source})*`).join("\n\n") : (!ru && obs.length ? "" : ru && p.plan?.rukit?.theory?.length ? "" : `> 💡 ВАЖНО: ⟦${ru ? "правило урока — сформулируйте по учебнику; справка — в разделе «Из открытых источников»" : "ключевой вывод урока"}⟧`);
+    if (!ru && !p.plan?.biography) md += `\n\n> 🔍 ПОДТЕКСТ: ⟦главный скрытый смысл — сформулируйте после анализа текста⟧`;
     // v5.8: методический набор (фрагменты, словарь, термины, выводы) — то же самое будет на слайдах и в рабочем листе
     const kit = !ru ? p.plan?.kit : null;
     if (kit) {
@@ -2150,6 +2160,7 @@ const Engine = (() => {
      памятка, самостоятельная работа, домашнее задание и ответы для учителя. Каждый лист начинается
      с заголовка первого уровня — на экране и в PDF это яркая обложка-баннер, в Word — новая страница. */
   function worksheet(p, type, materials) {
+    if (p.plan?.biography && window.Variety) return Variety.biographyWorksheet(p);
     // репетитор: лист «шаг за шагом» — правило → алгоритм → примеры → упражнение, по каждому пункту темы
     if (p.mode === "tutor" && p.subject === "ru" && window.Tutor) { const t = Tutor.sheet(p, pickEx(p, materials, 8)); if (t) return t; }
     const core = worksheetCore(p, type, materials);

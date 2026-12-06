@@ -405,6 +405,56 @@ const Variety = (() => {
     const relevant = paragraphs.slice(1).filter(x => /ранние годы|детство|творчеств|современник|\b(?:17|18|19|20)\d{2}\b/i.test(x));
     return article ? [{ title: article.title, url: article.url, text: [paragraphs[0], ...relevant.slice(0, 8)].filter(Boolean).join("\n\n").slice(0, 7000) }] : [];
   }
+  function biographyMethod(p) {
+    const younger = Number(p.grade) <= 7;
+    const source = (p.plan?.authorSources || p.authorSources || [])[0];
+    const passage = String(source?.text || "").split(/(?<=[.!?])\s+(?=[А-ЯЁ«])/)
+      .map(x => x.replace(/\s+/g, " ").trim())
+      .filter(x => x.length >= 50 && x.length <= 320);
+    const dated = passage.filter(x => /(?:^|[^0-9])(?:1[5-9]|20)\d{2}(?!\d)/.test(x));
+    const facts = [...new Set(dated)].slice(0, younger ? 3 : 5);
+    const evidence = (passage.find(x => x.length <= 180 && !facts.includes(x)) || "").trim();
+    const reference = source?.url ? `${source.title} — ${source.url}` : "";
+    const question = "Какие события жизни помогают понять творческий путь автора и чем это можно подтвердить?";
+    const stages = [
+      { title: "Вход в тему и вопрос урока", task: "По портрету и названию темы предложите гипотезу о том, что стоит выяснить о писателе.", result: "Одна проверяемая гипотеза. Внешность сама по себе ничего не доказывает.", method: "Наблюдение, постановка вопроса" },
+      { title: "Эпоха и лента жизни", task: `По справке назовите эпоху и расположите до ${younger ? "трёх" : "пяти"} подтверждённых событий по времени. Составьте таблицу «Дата — Событие — Связь с творчеством».`, result: "Указаны дата, событие и источник. Если связь с творчеством не установлена, это отмечено.", method: "Хронологическая таблица" },
+      { title: "Чтение источника", task: younger ? "Назовите автора и тип источника. Отделите один факт о писателе от оценки." : "Установите, кто, когда и с какой позиции пишет об авторе. Сопоставьте свидетельство с биографической справкой. Отметьте, где факт, оценка и пробел в данных.", result: "Вывод подкреплён конкретным местом источника. Справочная статья обозначена как вторичный источник.", method: "Паспорт источника, сопоставление" },
+      { title: "От биографии к творчеству", task: "Выберите один подтверждённый факт. Свяжите его с произведением, жанром или темой творчества, названными в источнике. Объясните, где доказательство, а где гипотеза.", result: "Показана одна обоснованная связь или объяснено, каких сведений для вывода не хватает.", method: "Факт → свидетельство → вывод" },
+      { title: "Вывод и самопроверка", task: "Ответьте на вопрос урока. Назовите факт, источник и один вывод, который он позволяет сделать.", result: "Ответ содержит три элемента: точный факт, ссылку на источник и вывод без необоснованной причинной связи.", method: "Короткий письменный ответ" },
+      { title: "Домашнее задание", task: "Дополните ленту одним событием из надёжного источника. Укажите дату, событие, ссылку и объясните его возможную связь с творчеством.", result: "Одна строка таблицы с атрибуцией. Предположение явно помечено.", method: "Самостоятельная работа с источником" }
+    ];
+    return { question, stages, facts, evidence, reference, sourceName: source?.title || "", author: biographyAuthor(p.topic) };
+  }
+  function biographyPrompt(p) {
+    const m = biographyMethod(p);
+    return [
+      "## Методика урока «Биография автора»",
+      "Вопрос урока: " + m.question,
+      ...m.stages.map((s, i) => `${i + 1}. ${s.title}. Действие: ${s.task} Проверяемый результат: ${s.result}`),
+      "Эпиграф и документ эпохи включай только при наличии проверяемого текста. Сохрани последовательность этапов в техкарте и конспекте. В рабочем листе дай те же источники и действия ученика: лента, анализ источника, вывод; добавь критерии отдельно.",
+      "Работай с письмом, дневником или воспоминанием только при наличии текста и атрибуции. Иначе анализируй приложенную биографическую справку как вторичный источник. Используй кавычки только для дословной цитаты из переданного источника.",
+      "Дай конкретные задания и ожидаемые ответы по подтверждённым фактам. Если данных нет, предложи проверяемый поиск по учебнику или надёжному источнику.",
+      ...(m.reference ? ["Источник: " + m.reference, ...m.facts, m.evidence].filter(Boolean) : [])
+    ].join("\n");
+  }
+  function biographyWorksheet(p) {
+    const m = biographyMethod(p);
+    const material = [...m.facts, m.evidence].filter(Boolean);
+    const count = Number(p.grade) <= 7 ? 3 : 5;
+    const timeline = ["| Дата | Событие | Связь с творчеством |", "|---|---|---|",
+      ...Array.from({ length: Math.min(count, m.facts.length || count) }, () => "|  |  |  |")].join("\n");
+    const space = "________________________________________\n\n________________________________________";
+    return [`# Рабочий лист · ${p.topic}`, "Имя ____________________  Класс ______",
+      "**Вопрос урока:** " + m.question,
+      "## Опора для работы",
+      material.length ? material.map(x => "- " + x).join("\n") + "\n\nИсточник: " + m.reference
+        : "Возьмите биографическую справку из учебника или материала учителя. Запишите её название и автора.",
+      ...m.stages.slice(1, 5).map((s, i) => `### Задание ${i + 1}. ${s.title}\n\n${s.task}\n\n${i === 0 ? timeline : space}`),
+      "### Критерии самопроверки",
+      m.stages.slice(1, 5).map(s => "- " + s.result).join("\n")
+    ].join("\n\n");
+  }
   /* Википедия: полная статья о произведении — история создания, сюжет, анализ, тематика, критика */
   async function wikiDeep(title, sur) {
     if (!title) return null;
@@ -441,14 +491,14 @@ const Variety = (() => {
   async function prepare(p, type) {
     reseed(p.topic + p.grade + p.lessonNo);
     const samples = p.subject === "lit" && typeof Learn !== "undefined" ? Learn.lessonsFor(p.topic, p.grade, 3) : [];
-    const biography = authorOverview(p);
+    const biography = authorOverview(p) || (p.subject === "lit" && type.id === "bio");
     const found = await findText(p).catch(() => null);
     const author = typeof Engine !== "undefined" ? Engine.authorOf(p.topic) : null;
     const title = (p.topic.match(/«([^»]+)»/) || [])[1] || null;
     const A = found ? analyze(found.text, { title, author, source: found.source, url: found.url, verse: found.verse ?? (/стихотворени|поэма|баллада|сонет/i.test(p.topic) ? true : undefined), epic: /epic|commented/.test(type.id) }) : null;
-    const fmt = p.subject === "lit" ? chooseFormat(A, p, type) : chooseRuFormat(p);
+    const fmt = biography ? null : p.subject === "lit" ? chooseFormat(A, p, type) : chooseRuFormat(p);
     const sample = samples[0] || null;
-    const st = p.subject === "lit" ? adaptStages(type, p, A, sample, fmt) : { stages: type.stages.slice(), note: "" };
+    const st = biography ? { stages: biographyMethod(p).stages.map(s => s.title), note: "биография через хронологию, анализ источника и связь с творчеством" } : p.subject === "lit" ? adaptStages(type, p, A, sample, fmt) : { stages: type.stages.slice(), note: "" };
     const plan = { text: found ? String(found.text).slice(0, 400000) : null, analysis: A, format: fmt, sample: sample ? { topic: sample.topic, src: sample.src, num: sample.num, epigraph: sample.epigraph, questions: sample.questions.slice(0, 40).map(q => q.text) } : null, stages: st.stages, structureNote: st.note, textSource: found ? found.source : null, textUrl: found?.url || null, used: [] };
     // открытые и образовательные источники (параллельно, с ограничением по времени — урок не ждёт дольше 12 с)
     if (biography) {
@@ -685,7 +735,7 @@ ${G.map((g, i) => `| ${i + 1} | ${g.word} |  | ${L[i]}) ${G[order[i]].def} |`).j
   /* ---------- 9. Блок для ИИ: индивидуальность ---------- */
   function promptBlock(p, plan) {
     if (!plan) return "";
-    if (plan.biography) return "Построй урок на биографии и творческом пути автора. Используй хронологию, письма, воспоминания и оценки со ссылкой на источник. Не выдумывай цитаты, даты или произведения.";
+    if (plan.biography) return biographyPrompt(p);
     const A = plan.analysis;
     const facts = A ? [
       A.first && `первая строка: «${short(A.first, 90)}»`, A.last && `последняя: «${short(A.last, 90)}»`,
@@ -705,6 +755,6 @@ ${facts.length ? `- Находки в тексте (${A.source}): ${facts.join("
 - Не повторяй форматы прошлых уроков: ${H.lastFormats(3).join(", ") || "—"}.`;
   }
 
-  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, authorOverview, biographySources, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
+  return { notEpithet: e => NOT_EPITHET(e), pick: (list, kind, keyFn, n) => pickLRU(list, kind, keyFn, n), homework, analyze, authorOverview, biographySources, biographyMethod, biographyPrompt, biographyWorksheet, prepare, commit, litRow, litWorksheet, ruStage, chooseFormat, chooseRuFormat, rotateExercises, promptBlock, stageQuestions, FORMATS, history: H, reseed, hash };
 })();
 window.Variety = Variety;
