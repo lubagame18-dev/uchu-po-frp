@@ -489,7 +489,7 @@ const Variety = (() => {
     return [...new Set([...String(topic || "").matchAll(/«([^»]+)»|„([^“]+)“|“([^”]+)”|"([^"]+)"/g)]
       .map(m => (m[1] || m[2] || m[3] || m[4]).trim()).filter(Boolean))];
   }
-  async function findWorks(p) {
+  async function findWorks(p, supplied) {
     if (Array.isArray(p.workTexts)) return p.workTexts;
     const author = Engine.authorOf(p.topic) || biographyAuthor(p.topic);
     const surname = author.split(/[.\s]+/).filter(Boolean).at(-1) || "";
@@ -497,6 +497,8 @@ const Variety = (() => {
     const result = [];
     for (let i = 0; i < titles.length; i += 4) {
       result.push(...await Promise.all(titles.slice(i, i + 4).map(async title => {
+        const own = supplied?.find(item => item.title === title);
+        if (own?.text || own?.skip) return { ...own };
         const match = p.textSkip ? null : await Base.wikisourceText([title, surname].filter(Boolean).join(" "), 120000, { title, author }).catch(() => null);
         return { title, text: match?.text || "", source: match?.source || "", url: match?.url || "" };
       })));
@@ -555,7 +557,8 @@ const Variety = (() => {
   }
   async function findText(p) {
     if (p.textSkip) return null;
-    const own = p.textOverride?.text ? p.textOverride : { text: p.notes?.text, source: "текст из заметок учителя" };
+    if (p.textOverride?.text?.trim()) return { ...p.textOverride, text: p.textOverride.text.trim(), source: p.textOverride.source || "текст учителя" };
+    const own = { text: p.notes?.text, source: "текст из заметок учителя" };
     if (String(own.text || "").trim().length >= 80 && (p.subject !== "lit" || Base.russianWorkText(own.text))) {
       return { ...own, text: String(own.text).trim(), source: own.source || "текст учителя" };
     }
