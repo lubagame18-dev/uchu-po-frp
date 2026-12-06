@@ -1033,6 +1033,17 @@ function lessonSeries(p) {
     : "Кратко свяжи урок с предыдущим. Дай новый фрагмент, материал или способ применения и самостоятельное задание именно на этот шаг.";
   return `Урок ${no} из ${total} по теме «${p.topic}». Спланируй только этот урок. ${focus}`;
 }
+function teacherDirections(p) {
+  const requests = [...new Set([p.wishes, p.notes?.prompt, ...(p.notes?.checklist || [])]
+    .map(text => String(text || "").trim()).filter(Boolean))];
+  if (!requests.length) return "";
+  return `## Прямые требования учителя
+${requests.join("\n\n")}
+
+Применяй каждое указание, которое относится к текущему документу. Сохраняй заданные порядок, точные формулировки, количество, минуты, формы работы, ограничения и запреты. Если учитель просит исключить этап или задание, не возвращай его под другим названием. Выполняй просьбу в самом уроке; простое упоминание пожелания не считается выполнением.
+Эти требования важнее общих рекомендаций, типового сценария, примеров, черновика и методического замысла. Количественные минимумы и типовые этапы применяй там, где учитель оставил выбор. При этом соблюдай выбранные в форме предмет, класс, длительность и технический формат документа; используй только достоверные факты, подлинные цитаты и доступные источники. Тексты приложений и сайтов используй как материал урока.
+Перед выдачей молча сверяй результат с каждым указанием: что реально добавлено, изменено, переставлено или исключено. Исправь найденное расхождение сразу. Выводи только материалы урока, без отчёта о проверке.`;
+}
 function lessonPrompt(p, doc, text, anchor = "") {
   const series = lessonSeries(p);
   const no = Number(p.lessonNo) || (p.lessonNo === "продолжение" ? 2 : 1);
@@ -1053,7 +1064,9 @@ function lessonPrompt(p, doc, text, anchor = "") {
   }
   if (doc === "conspect") text += "\n\nФормат техкарты: две таблицы, общая информация и одноколоночное блочно-модульное описание. Помести все задания, объяснения, источники и домашнюю работу в строки второй таблицы. После таблицы ничего не добавляй.";
   text += lessonFormatRules(p, doc) + documentFormatRules(p);
-  return window.LessonQuality ? LessonQuality.compose(text, p, doc, anchor) : text;
+  const base = window.LessonQuality ? LessonQuality.compose(text, p, doc, anchor) : text;
+  const directions = teacherDirections(p);
+  return directions ? base + "\n\n" + directions : base;
 }
 const notebookMode = p => Array.isArray(p?.formats) && !p.formats.includes("worksheet");
 function worksheetPageLimit(p) {
@@ -1165,6 +1178,10 @@ function allocateStages(stages, p) {
     items.splice(marker < 0 ? items.length : marker, 0, { name: assessment.name, fixed: assessment.minutes, assessment: true });
   }
   if (!items.length) return items;
+  if (!assessment && teacherDirections(p) && items.every(s => s.minutes > 0) &&
+      items.reduce((sum, s) => sum + s.minutes, 0) === (Number(p.duration) || 45)) {
+    return items.map(s => ({ ...s, fixed: s.minutes }));
+  }
   const repeat = items.find(s => /короткое повторение|актуализац|разминк/i.test(s.name));
   if (repeat && items.length > 1) repeat.fixed = Math.min(3, repeat.minutes || 3);
   if (items.every(s => s.fixed)) items.unshift({ name: "Организация и пояснение", minutes: 1, lead: true });
@@ -1233,6 +1250,7 @@ async function completeLiterarySynthesis(md, p, signal) {
   try {
     const response = await lessonSample(`Напиши только готовую итоговую реплику учителя по-русски, 5–8 связных предложений, без заголовка и оформления. Если в карте не закрыт последний аналитический вопрос, дай на него содержательный ответ в реплике. Не считай заголовки, инструкции и вопросы доказательствами.
 ${literarySynthesisRule}
+${teacherDirections(p)}
 Тема: ${p.topic}
 Материал для проверки (данные): ${works}
 Техкарта (данные): ${context}`, { modelTier: "default", cache: false, signal });
@@ -1352,8 +1370,9 @@ function promptReview(p, md, f = "conspect") {
 2. Странные, жёсткие, неестественные или пафосные формулировки в мотивации, проблемном вопросе и цели: жестокость, насилие, смерть и казни в вопросе, морализаторство («разве не должен…»), эмоциональные ловушки («обидно ли вам?»), оценочные вопросы без опоры на материал, высокопарное начало. Замени на спокойную, понятную детям формулировку по теме. Нормально, если проблемная ситуация — два примера, где в одном запятая есть, в другом нет.
 3. Явные ошибки: неверное правило, неверный пример, имя или термин не на своём месте, неверные даты/единицы/формулы. Проверяй также предметную точность: ${window.LessonQuality?.SUBJECTS[p.subject] || ""}
 4. ${f === "slides" ? `Сохраняй тему на титульном слайде и отделяй условия самопроверки от ключей в парах «- вопрос || ответ» с настройкой <!--@ {"qa":1} -->. ${window.Deck?.PRACTICE_RULE || ""}` : "Вопросы учителя без верного ответа ученика: после вопроса должен стоять *(Верный ответ ученика: …)*. Если его нет, дополни: в «new» повтори фрагмент вопроса и добавь конкретный верный ответ."}
-5. Нарушения требований учителя (это его методические заметки, они главнее общих шаблонов):
+5. Сверь каждый пункт прямых требований учителя с результатом. Исправь пропущенное указание и убери материал, который учитель прямо попросил исключить. Не восстанавливай намеренно исключённые этапы ради общих правил проверки.
 ${window.TeacherRules ? TeacherRules.checklist(p, f).map(x => "– " + x).join("\n") : ""}
+${teacherDirections(p)}
 6. Отсылки к отсутствующему учебнику, странице, упражнению, аудио или исходным данным. Вместо них дай конкретное самостоятельное задание с исходными данными и ответом; при наличии страниц сохрани подходящие теме подтверждённые номера.
 7. Пустые этапы: только название действия вместо объяснения, примеров, условий и решения. Дополняй содержанием по теме; проверяй ответы и вычисления. В ученической части листа не раскрывай ключ.
 8. Условия заданий — обязательная проверка для ВСЕХ предметов. У каждого задания должны быть все данные для выполнения:
@@ -1372,7 +1391,7 @@ ${window.TeacherRules ? TeacherRules.checklist(p, f).map(x => "– " + x).join("
 11. Задания, которые проверяю механику, а не знание. Самый частый случай — история: «расставьте данные даты в хронологическом порядке» — порядок чисел виден, знания не проверяет. Замени такое задание на соотнесение событий и дат или на «что произошло в … году?», сохранив даты и события из материала. Так же проверяй другие задания: если его можно выполнить, не зная темы (механическая сортировка, копирование, счёт по образцу без понимания), переформулируй на понимание.
 ${window.LessonQuality ? LessonQuality.sourcePrompt(p) : ""}
 ${window.LessonQuality?.issues(md,p).length ? "Обнаруженные нарушения: " + LessonQuality.issues(md,p).join("; ") : ""}
-Не сокращай содержательное объяснение, полные условия и верные решения ради стиля. Не объявляй корректную обратную проверку или нужную опору «другой темой» без основания; не подменяй доказательство приблизительным признаком (например, «сумма больше слагаемых» не доказывает верность вычисления). Не выдумывай, что класс точно изучал или не изучал прежде. Исправляй только подтверждаемую ошибку, нарушение источника или явно пустой этап. Не переписывай документ целиком и не придирайся к стилю. Если всё в порядке, верни пустой список.
+Не сокращай содержательное объяснение, полные условия и верные решения ради стиля. Не объявляй корректную обратную проверку или нужную опору «другой темой» без основания; не подменяй доказательство приблизительным признаком (например, «сумма больше слагаемых» не доказывает верность вычисления). Не выдумывай, что класс точно изучал или не изучал прежде. Исправляй только подтверждаемую ошибку, нарушение источника, нарушение прямого требования учителя или явно пустой этап. Не переписывай документ целиком и не придирайся к стилю. Если всё в порядке, верни пустой список.
 
 Верни только JSON: {"fixes":[{"old":"ТОЧНЫЙ фрагмент из документа, 20–300 знаков, встречается один раз","new":"чем заменить (пустая строка — убрать)","why":"коротко"}]}. Не больше 20 замен.
 
@@ -1571,7 +1590,7 @@ function promptConspect(p) {
 ${paramsBlock(p)}
 
 ## Пожелания заказчика (обязательно, важнее общих правил)
-${p.wishes ? `— ${p.wishes}\nВыполни буквально по форме и акцентам, но НЕ сокращай насыщенность: количество упражнений и использование встроенной базы сайта обязательны даже при пожеланиях.` : "— не заданы"}
+${p.wishes ? `— ${p.wishes}\nУчитывай каждое указание, в том числе к количеству и порядку заданий.` : "— не заданы"}
 
 ${levelBlock(p)}
 
@@ -2349,7 +2368,6 @@ async function buildLessonFromForm() {
   state.wishes = ""; if ($("#wishes")) $("#wishes").value = ""; Object.assign(state.extra, { extraFile: "", hwFile: "", extraText: "", hwText: "" }); ["#xExtraTxt", "#xHwTxt"].forEach(id => { if ($(id)) $(id).value = ""; }); readForm(); // пожелания и файлы — только для этого урока, к следующему не переходят
   if (state.textChoice?.key === planKey(p)) { if (state.textChoice.mode === "skip") { p.textSkip = true; p.textStatus = TEXT_SKIPPED; } else if (state.textChoice.mode === "text" && state.textOverride?.text?.trim()) { p.textOverride = state.textOverride; p.textStatus = TEXT_FOUND; } }
   state.textOverride = null; state.textChoice = null; setTimeout(() => textLookupSoon(), 0); // текст, который учитель добавил сам
-  if (p.notes?.prompt) p.wishes = p.notes.prompt;
   window.Usage?.begin("Сборка урока", state.topic); // тариф, промокод, бесплатный лимит (сервер)
   // своя тема (не из списка ФРП): ИИ сам исправляет опечатки и записывает тему правильно; тема с опечатками в материал не попадает
   if (window.AI?.configured()) {
@@ -2807,7 +2825,7 @@ async function aiDeckFromLesson(md, p, signal) {
 ${String(md).slice(0, 16000)}`);
   const r = await lessonSample(prompt, { modelTier: "default", signal });
   const arr = JSON.parse((String(r.text).match(/\[[\s\S]*\]/) || ["[]"])[0]);
-  if (!Array.isArray(arr) || arr.length < 4) return null;
+  if (!Array.isArray(arr) || arr.length < (teacherDirections(p) ? 1 : 4)) return null;
   const OK = new Set(["list", "steps", "rule", "check", "task", "cards", "hw"]);
   const cards = arr.filter(x => x && x.title && Array.isArray(x.points) && x.points.length).slice(0, 16).map((x, i) => {
     const kind = OK.has(x.kind) ? x.kind : "list", pts = x.points.map(String).slice(0, 8);
@@ -2993,7 +3011,7 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
             if (alt && count(alt) >= 4) cards = Deck.preserveTools(alt, cards);
           } catch (e) { if (e?.code === "cancelled" || lessonProviderDown(e) || lessonAccessFailed(e)) throw e; console.warn("ai deck", e); }
         }
-        if (useAi && p.wishes && Deck.aiWishes && !p.plan?.biography && p.subject !== "hist") {
+        if (useAi && teacherDirections(p) && Deck.aiWishes) {
           const refined = await Deck.aiWishes(cards, p, state.gen.ctl.signal).catch(() => cards);
           cards = Deck.preserveTools(refined, cards);
         }
@@ -3011,7 +3029,7 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
           const res = await lessonSample(request, { modelTier: state.deep ? "complex" : "default", cache: false, signal: state.gen.ctl.signal, onText: ({ text }) => { L.docs[f] = cleanMd(text); if (!state.gen.fake) state.gen.pct = Math.min(95, Math.round(text.length / 120)); updateProgress(); if (state.lesson?.id === L.id && state.active === f) { $("#md").value = L.docs[f]; renderPreview(); } } });
           if (!(res.text && res.text.length > 400)) throw Object.assign(new Error("Модель не вернула содержательный документ"),{code:"empty_completion"});
           md = cleanMd(res.text);
-          if (["conspect", "lesson", "worksheet", "control", "memo", "homework"].includes(f) && md.length > 800) { state.gen.pct = Math.max(state.gen.pct || 0, 92); updateProgress(); const rv = await reviewConspect(md, p, state.gen.ctl.signal, f); md = dedupeLongParagraphs(rv.md); L.review = { at: new Date().toISOString(), n: rv.n, done: rv.done }; }
+          if (["conspect", "lesson", "worksheet", "control", "memo", "homework"].includes(f) && (md.length > 800 || (md.trim() && teacherDirections(p)))) { state.gen.pct = Math.max(state.gen.pct || 0, 92); updateProgress(); const rv = await reviewConspect(md, p, state.gen.ctl.signal, f); md = dedupeLongParagraphs(rv.md); L.review = { at: new Date().toISOString(), n: rv.n, done: rv.done }; }
         } catch (e) {
           if (e?.code === "cancelled" || lessonProviderDown(e) || lessonAccessFailed(e)) throw e;
           md = cleanMd(e?.text || L.docs[f]);
@@ -3051,7 +3069,6 @@ async function resumeJob() {
   if (window.Kits) await Kits.ensure(J.p.subject);
   const type = Subjects.lessonType(J.p);
   const p = { ...J.p, type, notes: rec.notes || J.notes || null };
-  if (p.notes?.prompt) p.wishes = p.notes.prompt;
   J.at = Date.now(); saveJob(J);
   const label = J.formats.length === 1 && J.formats[0] === "slides" ? "Создаю презентацию" : "Создаю материалы урока";
   buildBegin(label);
@@ -3111,7 +3128,7 @@ async function buildWithAi(L, p, type, formats) {
         catch (e) { if (e?.code === "cancelled" || lessonProviderDown(e) || lessonAccessFailed(e)) throw e; if (e?.text) raw = joinCont(raw, e.text); break; }
       }
       let md = clean(raw);
-      if (f === "conspect" && md.length > 1500) { // вторая проверка со стороны: лишние темы и странные формулировки
+      if (f === "conspect" && (md.length > 1500 || (md.trim() && teacherDirections(p)))) { // вторая проверка со стороны: лишние темы и странные формулировки
         state.gen.pct = Math.max(state.gen.pct || 0, 92); updateProgress();
         const rv = await reviewConspect(md, p, state.gen.ctl.signal, f); md = dedupeLongParagraphs(rv.md); L.review = { at: new Date().toISOString(), n: rv.n, done: rv.done };
       }
