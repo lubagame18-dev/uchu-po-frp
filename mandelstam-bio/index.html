@@ -597,6 +597,21 @@ p:last-child{margin-bottom:0}
  .scene-grid--nadezhda .way{min-height:210px}
 }
 
+/* timelines */
+.timeline{list-style:none;margin:8px 0 0;padding:0 0 0 24px;position:relative}
+.timeline::before{content:"";position:absolute;left:7px;top:6px;bottom:6px;width:1px;background:linear-gradient(180deg,rgba(108,42,35,.45),rgba(108,42,35,.15))}
+.timeline li{position:relative;margin:0 0 12px;padding:0}
+.timeline li:last-child{margin-bottom:0}
+.timeline li::before{content:"";position:absolute;left:-21px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--paper-3);border:1.5px solid var(--oxblood)}
+.timeline b{display:block;font:400 23px/1.1 var(--display);color:var(--oxblood);letter-spacing:.03em}
+.timeline span{display:block;font:400 19px/1.42 var(--serif);color:var(--ink-2);margin-top:2px}
+.scene-grid--nadezhda .timeline--meeting{grid-area:note1}
+.route{padding-left:26px}
+.route::before{content:"";position:absolute;left:7px;top:8px;bottom:8px;width:1px;background:linear-gradient(180deg,rgba(108,42,35,.45),rgba(108,42,35,.15))}
+.stop{position:relative}
+.stop::before{content:"";position:absolute;left:-24px;top:20px;width:9px;height:9px;border-radius:50%;background:var(--paper-3);border:1.5px solid var(--oxblood);z-index:1}
+@media (max-width:640px){.timeline b{font-size:21px}.timeline span{font-size:18px}.stop::before{top:18px}}
+
 @media print{
  .letter-paper.is-tucked{opacity:1!important;transform:none!important;filter:none!important;pointer-events:auto}
  .bottle-hint{display:none!important}
@@ -1366,7 +1381,10 @@ img{height:auto}
             <span class="credit">Киев, около 1900. Библиотека Конгресса США.</span>
           </button>
         </div>
-        <p class="aside-note aside-note--meeting">1 мая 1919 года, Киев, кафе «ХЛАМ»: знакомство с художницей Надеждой Хазиной. Брак зарегистрирован в марте 1922 года.</p>
+        <ol class="timeline timeline--meeting aside-note--meeting">
+          <li><b>1 мая 1919</b><span>Киев, кафе «ХЛАМ»: знакомство с художницей Надеждой Хазиной.</span></li>
+          <li><b>Март 1922</b><span>Брак зарегистрирован в Киеве.</span></li>
+        </ol>
 
         <div class="ways reveal" role="group" aria-label="Два способа спасти стихи">
           <button class="way" type="button" aria-pressed="false">
@@ -1494,7 +1512,11 @@ img{height:auto}
             <span class="credit">После второго ареста, 1938. Фотография НКВД. Wikimedia Commons, public domain.</span>
           </button>
         </div>
-        <p class="aside-note">1934: первый арест, ссылка в Чердынь, затем Воронеж. 1938: второй арест и пересыльный лагерь под Владивостоком. 27 декабря 1938 года поэт умер. Ему было 47 лет.</p>
+        <ol class="timeline timeline--fate">
+          <li><b>1934</b><span>Первый арест. Ссылка в Чердынь, затем Воронеж.</span></li>
+          <li><b>1938</b><span>Второй арест и пересыльный лагерь под Владивостоком.</span></li>
+          <li><b>27 декабря 1938</b><span>Поэт умер. Ему было 47 лет.</span></li>
+        </ol>
       </div>
       <div class="stack">
         <form class="task reveal" data-task="epoch_wolf">
