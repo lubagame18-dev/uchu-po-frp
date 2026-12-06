@@ -612,6 +612,20 @@ p:last-child{margin-bottom:0}
 .stop::before{content:"";position:absolute;left:-24px;top:20px;width:9px;height:9px;border-radius:50%;background:var(--paper-3);border:1.5px solid var(--oxblood);z-index:1}
 @media (max-width:640px){.timeline b{font-size:21px}.timeline span{font-size:18px}.stop::before{top:18px}}
 
+/* gate: student card first */
+html.gated .topline,html.gated .hero-inner,html.gated .film,html.gated section.scene:not(#scene-0),
+html.gated footer,html.gated .skip,html.gated .print-head,html.gated .scroll-cue{display:none!important}
+html.gated .hero{min-height:100svh;display:grid;place-items:center;padding:clamp(18px,4vw,48px)}
+html.gated .entry-band{display:block!important;width:min(560px,94vw);margin:0 auto;position:relative;z-index:6}
+html.gated .entry-card{width:100%;max-width:none;transform:none;margin:0 auto;background-color:var(--paper-3)}
+html.gated .entry-card .tape--tc{display:none}
+html.gated .entry-card .formular-title{font-size:clamp(28px,2.6vw,36px)}
+html.gated .entry-card .form-note{font-size:20px}
+html.gated .entry-card .field label{font-size:18px}
+html.gated .entry-card input{font-size:20px}
+@media (max-width:520px){html.gated .entry-card{padding:20px 16px}html.gated .entry-card .form-grid{grid-template-columns:1fr}html.gated .entry-card input{width:100%;min-width:0}}
+.has-profile .entry-band{display:none!important}
+
 @media print{
  .letter-paper.is-tucked{opacity:1!important;transform:none!important;filter:none!important;pointer-events:auto}
  .bottle-hint{display:none!important}
@@ -981,6 +995,12 @@ img{height:auto}
 .print-only{display:none}
 </style>
 
+<script>
+try{
+  var gateProfile=JSON.parse(sessionStorage.getItem("uchu_mandelstam_active_student")||"null");
+  if(!gateProfile)document.documentElement.classList.add("gated");
+}catch(e){document.documentElement.classList.add("gated")}
+</script>
 <div class="paper-bg" aria-hidden="true"></div>
 <div class="grain" aria-hidden="true"></div>
 <a class="skip" href="#scene-1">Перейти к уроку</a>
@@ -2063,6 +2083,8 @@ if(entryForm){
     profileStatus.textContent="";
     profileStatus.className="entry-status";
     setProfile(next);
+    document.documentElement.classList.remove("gated");
+    window.scrollTo(0,0);
   });
 }
 if(chipChange){
@@ -2422,7 +2444,7 @@ if(finaleBottle&&finaleLetter){
 
 /* ---------- boot ---------- */
 const active=readActive();
-if(active)setProfile(active);else guest();
+if(active){setProfile(active);document.documentElement.classList.remove("gated");}else guest();
 const hash=location.hash.slice(1);
 if(hash&&document.getElementById(hash))setTimeout(()=>{const target=document.getElementById(hash);if(target)target.scrollIntoView({block:"start"})},60);
 })();
