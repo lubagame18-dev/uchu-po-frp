@@ -82,13 +82,10 @@ const LessonNotes = (() => {
   function conclusion(stage, p, ctx) {
     const s = low(stage), RK = p.plan?.rukit, K = p.plan?.kit;
     if (p.subject === "lit") {
-      if (/итог|рефлекс|вывод|синтез|обобщ/.test(s) && K?.answer) return K.answer;
       if (/аналит|анализ|беседа|комментар|сравн|сопостав|композиц/.test(s) && K?.conclusions?.length) return K.conclusions[ctx.lc++ % K.conclusions.length];
       if (/мотивац|организац/.test(s) && K?.problem) return `Главный вопрос урока: ${K.problem}`;
       if (/восприят|чтени/.test(s)) return "Первое впечатление записали — проверим его анализом текста.";
-      if (/аналит|анализ|беседа|комментар/.test(s)) return "Записываем вывод: как устроен текст (композиция, образы, средства) и что этим хочет сказать автор.";
       if (/мотивац/.test(s)) return "Ставим цель: ответить на главный вопрос урока — к концу урока вернёмся к нему.";
-      if (/синтез/.test(s)) return "Формулируем тему и идею стихотворения, называем лирического героя и жанр.";
       return "";
     }
     const rule = ctx.rule || (RK?.algo ? RK.algo.steps.slice(1).join(" ") : "");
@@ -133,13 +130,14 @@ const LessonNotes = (() => {
       const field = t.match(/^\*{0,2}([^:*]+?)\*{0,2}:\*{0,2}\s*([\s\S]*)$/);
       const label = field?.[1] || "", value = field?.[2].replace(/&#124;|\\\|/g, "|") || "";
       if (/^(Учитель|Деятельность учителя)$/i.test(label)) cur.teacher.push(value);
+      else if (/^Итоговый вывод учителя$/i.test(label)) cur.synthesis = value;
       else if (/^(Ученики|Учащиеся|Деятельность (?:учеников|учащихся))$/i.test(label)) cur.students.push(value);
       else if (/^Домашнее задание$/i.test(label)) { if (!/Домашнее задание/i.test(cur.stage)) cur.stage += " · Домашнее задание"; cur.teacher.push(value); }
       else if (/^(Материалы|Ресурсы)$/i.test(label)) cur.materials.push(value);
       else if (/^\*\*Задание(?=[:*])/i.test(t)) cur.materials.push(t);
     }
     if (cur) out.push(cur);
-    return out.map(c => [c.stage, c.teacher.join("<br>"), c.students.join("<br>"), c.materials.join("<br>")]);
+    return out.map(c => [c.stage, c.teacher.join("<br>"), c.students.join("<br>"), c.materials.join("<br>"), c.synthesis]);
   }
 
   /* ---------- сборка: вёрстка по образцу конспектов учителя (Layout) ---------- */
@@ -276,6 +274,7 @@ const LessonNotes = (() => {
           if (uniq.length) out += X.box("Опорные строки для ответа (ученики подтверждают вывод словами текста)", uniq.map(x => `«${clean(x)}${/[.!?…]$/.test(x) ? "" : "…"}»`));
         }
       }
+      if (c[4]) out += X.row("Итоговый вывод учителя", c[4]);
       const concl = conclusion(name, p, ctx);
       if (concl && !(fragDone && /аналит|анализ|комментар|беседа/.test(low(name)))) out += X.box("Вывод", [concl]);
     });
@@ -289,7 +288,8 @@ const LessonNotes = (() => {
       }
     }
     if (ru && rk?.theory?.length) out += X.box("Тетрадь · запись на уроке", rk.theory);
-    if (!ru && K?.conclusions?.length) out += X.box("Тетрадь · выводы урока", K.conclusions);
+    const notebookConclusions = K?.conclusions?.filter(line => !/_{3,}|^Сформулируйте вывод/i.test(line)) || [];
+    if (!ru && notebookConclusions.length) out += X.box("Тетрадь · выводы урока", notebookConclusions);
     const table = blockTable(md);
     const embedded = (table?.lines || []).filter(line => line.includes("<!--techmap-content-->") && !line.includes("<!--work-excerpt-->"))
       .map(line => techmapContentSource(line.replace(/^\s*\|\s*|\s*\|\s*$/g, "")));

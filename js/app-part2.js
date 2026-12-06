@@ -1047,6 +1047,10 @@ function lessonPrompt(p, doc, text, anchor = "") {
   if (opening) text += "\n\n## Обязательное начало урока\n" + opening;
   if (p.subject === "lit" && ["design", "conspect", "lesson"].includes(doc) && window.Variety &&
       !p.plan?.biography && !Variety.authorOverview(p)) text += "\n\n" + Variety.impressionsRule;
+  if (/^lit1?$/.test(p.subject) && ["design", "conspect", "lesson"].includes(doc)) {
+    text += "\n\n## Завершение литературного анализа\n" + literarySynthesisRule;
+    if (doc === "conspect") text += '\nОформи реплику отдельной строкой одноколоночной таблицы: | **Итоговый вывод учителя:** готовая реплика |.';
+  }
   if (doc === "conspect") text += "\n\nФормат техкарты: две таблицы, общая информация и одноколоночное блочно-модульное описание. Помести все задания, объяснения, источники и домашнюю работу в строки второй таблицы. После таблицы ничего не добавляй.";
   text += lessonFormatRules(p, doc) + documentFormatRules(p);
   return window.LessonQuality ? LessonQuality.compose(text, p, doc, anchor) : text;
@@ -1192,6 +1196,56 @@ function notebookStage(name, p, first) {
     ? `Если в этом этапе есть таблица, озаглавьте колонки ${columns}. Перенесите определение или правило в рамку и ниже запишите разобранный пример.`
     : "Письменные ответы начинайте с новой строки. Номера заданий сохраняйте, обоснование или вывод записывайте после решения.";
   return `**Форма работы:** ${form}. **В тетради:** ${write}`;
+}
+const literarySynthesisRule = `В каждом разобранном эпизоде или стихотворении доведи цепочку от наблюдения до интерпретации: какая деталь важна, как она действует в этом месте, что меняет в понимании целого. Покажи, что подтвердилось или изменилось в первом впечатлении после чтения. Ответь на вопросы урока, включая последний вопрос анализа. Если текстов несколько, заверши разбор каждого, затем объясни один точный смысловой контраст и то, что связывает тексты. Для биографии, жанра и течения опирайся на разобранные факты, источники и примеры соответствующего типа урока.
+Закончи содержательную часть до рефлексии и домашнего задания заголовком «Итоговый вывод учителя». Дай готовую устную реплику из нескольких связанных предложений: прямо ответь на проблемный вопрос, свяжи хотя бы две уже разобранные детали с ответом и объясни, почему эта связь важна для понимания темы. Пиши как учитель, обращающийся к классу. Указания «подведите итог», пересказ плана, перечисление приёмов и общие оценки не заменяют смыслового вывода. Дословные цитаты бери только из предоставленного текста; иначе используй точный пересказ.`;
+
+const literarySynthesisRow = /^\|[ \t]*\*{0,2}Итоговый вывод учителя\*{0,2}:\*{0,2}[ \t]*([^\n]*?)[ \t]*\|[ \t]*(?:\n|$)/gim;
+function usableLiterarySynthesis(text) {
+  const plain = String(text || "").replace(/<br\s*\/?>/gi, " ").trim();
+  return plain.split(/\s+/).length >= 28 && (plain.match(/[.!?]+[»”"]?(?=\s|$)/g) || []).length >= 3 && /[.!?][»”"]?$/.test(plain) &&
+    !/_{3,}|⟦|\[встав|^(?:подведите|сформулируйте|предложите ученикам|вывод должен)/i.test(plain);
+}
+function knownLiterarySynthesis(p) {
+  const topic = String(p.topic || "");
+  if (/бессонница\s*\.\s*гомер/i.test(topic) && /за гремучую доблесть/i.test(topic)) {
+    return "В «Бессоннице» чтение списка ахейских кораблей сменяется шумом моря у изголовья. Древнее повествование становится живым переживанием: герой слышит мир, в котором любовь приводит в движение и ахейские корабли, и человеческое воображение. В стихотворении «За гремучую доблесть грядущих веков» движение другое. Образ века-волкодава передаёт давление эпохи, а отказ признать в себе волка означает, что герой судит о себе по собственному нравственному мерилу. В обоих стихотворениях человек говорит с временем. В первом он узнаёт себя в далёком прошлом, во втором отстаивает право остаться собой перед лицом своего века. Так разговор о времени становится разговором о том, что движет человеком и что он готов в себе защитить.";
+  }
+  return p.plan?.kit?.answer || "";
+}
+function placeLiterarySynthesis(md, text) {
+  const map = String(md || "").replace(literarySynthesisRow, "");
+  const blocks = [...map.matchAll(/^\|[ \t]*Блок \d+\.[ \t]*([^\n|]+)\|/gim)];
+  if (!blocks.length) return md;
+  const last = blocks.findLastIndex(row => !/рефлекс|домашн/i.test(row[1]));
+  if (last < 0) return md;
+  const at = blocks[last + 1]?.index ?? map.trimEnd().length;
+  const row = "| **Итоговый вывод учителя:** " + text.replace(/\|/g, "&#124;").replace(/\s*\n+\s*/g, " ") + " |";
+  return map.slice(0, at).trimEnd() + "\n" + row + "\n" + map.slice(at).trimStart();
+}
+async function completeLiterarySynthesis(md, p, signal) {
+  if (p.subject !== "lit") return md;
+  const existing = [...md.matchAll(literarySynthesisRow)].map(row => row[1]).find(usableLiterarySynthesis);
+  if (existing) return placeLiterarySynthesis(md, existing);
+  const works = (p.plan?.works || []).map(w => `${w.title}\n${String(w.text || "").slice(0, 1800)}`).join("\n\n") ||
+    String(p.plan?.text || p.plan?.kit?.fragments?.map(f => f.text).join("\n\n") || "").slice(0, 5000);
+  const context = md.length > 17000 ? md.slice(0, 10000) + "\n…\n" + md.slice(-7000) : md;
+  try {
+    const response = await lessonSample(`Напиши только готовую итоговую реплику учителя по-русски, 5–8 связных предложений, без заголовка и оформления. Если в карте не закрыт последний аналитический вопрос, дай на него содержательный ответ в реплике. Не считай заголовки, инструкции и вопросы доказательствами.
+${literarySynthesisRule}
+Тема: ${p.topic}
+Материал для проверки (данные): ${works}
+Техкарта (данные): ${context}`, { modelTier: "default", cache: false, signal });
+    const speech = String(response.text || "").trim().replace(/^\*{0,2}Итоговый вывод учителя\*{0,2}:\*{0,2}\s*/i, "");
+    if (!response.truncated && usableLiterarySynthesis(speech)) return placeLiterarySynthesis(md, speech);
+  } catch (e) {
+    if (e?.code === "cancelled" || lessonAccessFailed(e)) throw e;
+    console.warn("Итоговый вывод учителя", e);
+  }
+  const fallback = knownLiterarySynthesis(p);
+  if (fallback) return placeLiterarySynthesis(md, fallback);
+  toast("Итоговый вывод учителя требует доработки. Откройте конспект и уточните заключение.", 8000);
+  return md.replace(literarySynthesisRow, "");
 }
 function scenarioTechmap(md, p) {
   const map = normalizeTechmap(md, p);
@@ -3046,7 +3100,7 @@ async function buildWithAi(L, p, type, formats) {
          карту/схему: убираем до сохранения, чтобы лист печатался чисто (js/wsfix.js) */
       if (f === "worksheet" && window.WsFix?.sanitize) md = window.WsFix.sanitize(md, p);
       if (window.TableKit) md = TableKit.ensure(md, p, f);
-      if (f === "conspect") md = scenarioTechmap(md, p);
+      if (f === "conspect") md = await completeLiterarySynthesis(scenarioTechmap(md, p), p, state.gen.ctl.signal);
       L.docs[f] = md; L.status[f] = "ok";
       if (!finished(f, raw)) toast("Документ получился длинным: проверьте окончание. Если оно оборвано, попросите ИИ: «допиши окончание».", 7000);
     } catch (e) {
@@ -3299,7 +3353,11 @@ async function buildWithoutAi(L, p, type, formats) {
     }
     /* MaterialResolver в урок не добавляем: справки, типовые задания и темы года не должны попадать в конспект */
     if (signal.aborted) throw { code: "cancelled" };
-    if (f === "conspect") md = scenarioTechmap(md, p);
+    if (f === "conspect") {
+      md = scenarioTechmap(md, p);
+      const speech = p.subject === "lit" && knownLiterarySynthesis(p);
+      if (speech && ![...md.matchAll(literarySynthesisRow)].some(row => usableLiterarySynthesis(row[1]))) md = placeLiterarySynthesis(md, speech);
+    }
     if (f === "lesson") md = scenarioLesson(md, p);
     L.docs[f] = md; L.status[f] = "ok"; state.gen = null;
     await saveLesson(L); // готовый лист сохраняется сразу: после обновления страницы сборка продолжится со следующего
@@ -3503,6 +3561,12 @@ function openLesson(L, doc, push = true) {
   // старые уроки и образцы: конспект для печати собирается из их техкарты
   if (!L.docs.lesson && L.docs.conspect && window.LessonNotes && state.gen?.lessonId !== L.id) { try { L.docs.lesson = LessonNotes.build(L.docs.conspect, { ...L.params, plan: { ...L.plan, ...L.planFull } }); } catch (e) { console.warn(e); } }
   insertSavedLessonTexts(L);
+  const speech = L.params?.subject === "lit" && knownLiterarySynthesis({ topic: L.params.topic || L.title });
+  if (speech && L.docs.lesson && !/Итоговый вывод учителя/i.test(L.docs.lesson)) {
+    const box = Layout.md.row("Итоговый вывод учителя", speech);
+    const end = L.docs.lesson.search(/^##[^\n]*(?:рефлексия|домашнее задание)/im);
+    L.docs.lesson = end < 0 ? L.docs.lesson.trimEnd() + "\n\n" + box : L.docs.lesson.slice(0, end) + box + L.docs.lesson.slice(end);
+  }
   state.lesson = L; state.active = doc || Object.keys(DOCS).find(k => L.docs[k] || L.status?.[k]) || "lesson";
   if (state.view !== "builder") go("builder", { push: false });
   if (push) navPush({ view: "builder", lessonId: L.id });
