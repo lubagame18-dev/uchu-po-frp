@@ -568,6 +568,23 @@ p:last-child{margin-bottom:0}
 }
 
 /* ============ PRINT ============ */
+/* scene IV: smart collage grid */
+.scene-grid--nadezhda{grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);grid-template-areas:"photos pull" "note1 pull" "ways task" "note2 hint";align-items:start;gap:clamp(18px,2.6vw,40px)}
+.scene-grid--nadezhda .stack{display:contents}
+.scene-grid--nadezhda .archives{grid-area:photos}
+.scene-grid--nadezhda .pullout{grid-area:pull}
+.scene-grid--nadezhda .aside-note--meeting{grid-area:note1}
+.scene-grid--nadezhda .ways{grid-area:ways}
+.scene-grid--nadezhda .aside-note--save{grid-area:note2}
+.scene-grid--nadezhda .hint-line{grid-area:hint}
+.scene-grid--nadezhda .task{grid-area:task}
+.scene-grid--nadezhda .way{min-height:clamp(230px,17vw,280px)}
+.scene-grid--nadezhda .ways{gap:clamp(14px,1.8vw,24px)}
+@media (max-width:980px){
+ .scene-grid--nadezhda{grid-template-columns:1fr;grid-template-areas:"photos" "note1" "pull" "ways" "hint" "note2" "task";gap:24px}
+ .scene-grid--nadezhda .way{min-height:210px}
+}
+
 @media print{
  .letter-paper.is-tucked{opacity:1!important;transform:none!important;filter:none!important;pointer-events:auto}
  .bottle-hint{display:none!important}
@@ -1340,7 +1357,7 @@ img{height:auto}
       <h2 id="h-nadezhda">Живой архив</h2>
       <p class="scene-sub">То, что в 1915 году было предчувствием, скоро стало повседневностью. Рядом с поэтом была Надежда Яковлевна: первая слушательница и последняя хранительница его стихов.</p>
     </header>
-    <div class="scene-grid">
+    <div class="scene-grid scene-grid--nadezhda">
       <div class="stack">
         <div class="archives reveal">
           <button class="photo photo--nadezhda zoom" type="button" data-src="img/nadezhda-1922.webp" data-caption="Надежда Хазина-Мандельштам вскоре после замужества, март 1922 года." data-credit="Фото неизвестного автора. Wikimedia Commons, public domain.">
@@ -1352,7 +1369,7 @@ img{height:auto}
             <span class="credit">Киев, около 1900. Библиотека Конгресса США.</span>
           </button>
         </div>
-        <p class="aside-note">1 мая 1919 года, Киев, кафе «ХЛАМ»: знакомство с художницей Надеждой Хазиной. Брак зарегистрирован в марте 1922 года.</p>
+        <p class="aside-note aside-note--meeting">1 мая 1919 года, Киев, кафе «ХЛАМ»: знакомство с художницей Надеждой Хазиной. Брак зарегистрирован в марте 1922 года.</p>
 
         <div class="ways reveal" role="group" aria-label="Два способа спасти стихи">
           <button class="way" type="button" aria-pressed="false">
@@ -1393,7 +1410,7 @@ img{height:auto}
           </div>
           <p class="pull-hint">Письмо Надежды Мандельштам к Осипу. Потяните ярлычок вверх мышью или пальцем, с клавиатуры: Enter.</p>
         </div>
-        <p class="aside-note">При обыске бумажные рукописи могли забрать и сжечь. Вычеркнуть стихи из человеческой памяти было невозможно. Поэтому нужны были оба способа сразу.</p>
+        <p class="aside-note aside-note--save">При обыске бумажные рукописи могли забрать и сжечь. Вычеркнуть стихи из человеческой памяти было невозможно. Поэтому нужны были оба способа сразу.</p>
       </div>
     </div>
   </div>
