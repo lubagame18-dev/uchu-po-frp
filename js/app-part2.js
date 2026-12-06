@@ -2213,10 +2213,6 @@ async function buildLessonFromForm() {
     return;
   }
   if (!formats.length) { $("#createHint").textContent = "Отметьте хотя бы один документ."; return; }
-  syncStyleChoices();
-  const wsPick = document.querySelector('input[name="wsPics"]:checked')?.value || "", deckPick = document.querySelector('input[name="deckPics"]:checked')?.value || "real";
-  if (formats.includes("worksheet") && !wsPick) { $("#createHint").textContent = "Выберите оформление рабочего листа: простой лист или с картинками."; $("#wsStyle")?.scrollIntoView({ block: "center", behavior: "smooth" }); $("#wsStyle")?.classList.add("need"); return; }
-  $("#wsStyle")?.classList.remove("need");
   if (state.gen) return;
   if (window.Access && !(await Access.canBuildAsync(true))) return;
   if (window.UCHU && !window.UCHU.configured() && !window.AI?.configured?.()) {
@@ -2293,296 +2289,14 @@ async function buildLessonFromForm() {
   await saveLesson(L);
   if (window.Notes?.reset) Notes.reset(); // Вложения очищаем только после сохранения: отказ входа/оплаты не должен терять фото.
   formats.forEach(f => (L.status[f] = "wait"));
-  // картинки — этап той же сборки: отдельного «второго прогресса» и уведомлений больше нет
-  const wantDeck = formats.includes("slides") && deckPick === "ai", wantWs = formats.includes("worksheet") && wsPick === "ai";
-  if (wantDeck || wantWs) L._after = async ({ slidesOnly = false } = {}) => {
-    const stage = async (doc, fn) => {
-      L.status[doc] = "run"; buildSetTarget(98); if (state.lesson?.id === L.id) renderLesson();
-      try { await fn(pct => { const v = Number(pct); if (Number.isFinite(v)) buildSetPct(93 + Math.max(0, Math.min(100, v)) / 100 * 5); }); }
-      catch (e) { console.warn("pics", e); }
-      finally { L.status[doc] = "ok"; if (state.lesson?.id === L.id) renderLesson(); }
-    };
-    if (wantDeck) await stage("slides", pct => aiDeckPics(L, pct));
-    if (wantWs && !slidesOnly) await stage("worksheet", pct => decorateWorksheet(L, true, pct));
-  };
   const buildLabel = formats.length === 1 && formats[0] === "slides" ? "Создаю презентацию" : "Создаю материалы урока";
   buildBegin(buildLabel);
   let jobOk = false;
   try { jobOk = await runJob(L, p, type, gen, formats, true, hideTech); }
   catch (e) { buildFlow.hint = "Сборка остановлена"; buildFinish(false); throw e; }
-  if (jobOk && formats.includes("slides") && L.docs?.slides) {
-    const clean = dropPendingPics(L.docs.slides);
-    if (clean !== L.docs.slides) { L.docs.slides = clean; L.slidesFitted = false; await saveLesson(L); if (state.lesson?.id === L.id) renderLesson(); }
-  }
   buildFinish(jobOk);
   if (!jobOk) return;
   return L;
-}
-/* понятное окно, если картинки не создались (тосты исчезают, и причину не видно) */
-/* Техническая поломка источника картинок (сервер 5xx, сломанный/пустой общий ключ, бесплатный
-   запасной генератор тоже не ответил) — это не отказ по тарифу. Учителю в этом случае довольно
-   спокойного тоста: презентация уже собрана с изображениями, которые сайт подобрал сам. */
-const imgTechFail = msg => /сервер сайта: 5\d\d|запасной бесплатный генератор|не настроено/i.test(String(msg || "")) && !/войдите|входят в тариф|подключите тариф|исчерпан|недостаточно средств/i.test(String(msg || ""));
-function imgFail(msg) {
-  const dev = buildDev() || !window.Access || !Access.commercial() || Access.isDev();
-  /* Обычному учителю модалку о картинках не показываем: сборка идёт без них, прогресс/статус достаточно. */
-  if (!dev) { buildFlow.hint = "Материал собран без ИИ-картинок"; try { console.warn("[img]", msg); } catch (e) { } return; }
-  const key = /401|403/.test(msg) ? " Сервер ответил 401/403: ключ картинок недействителен или удалён — вставьте новый." : "";
-  openModal(`<div class="dialog narrow"><div class="dlg-h"><h2>🎨 Картинки не создались</h2><button class="btn ghost x" data-close aria-label="Закрыть">×</button></div><div class="dlg-b"><p>${esc(msg)}</p><p class="small">Материал собран без ИИ-картинок. Расход лимита картинок не списан, если рисунок не получился. Проверьте общий ключ: режим разработчика → «Ключи ИИ» → вкладка «Общие ключи» → блок «Общие ключи — картинки» → «Проверить».${key}</p><div class="pk-foot"><button class="btn flame" data-close>Понятно</button></div></div></div>`);
-}
-function deckImagePromptBase(p, sl, wish = "", o = {}) {
-  const details = String(sl.body || "").replace(Media.RE, "").replace(/[#*_`]/g, "").replace(/\s+/g, " ").trim().slice(0, 480);
-  const style = window.ArtDirection?.forLesson?.(p)?.imagePrompt || "Clean educational illustration with high visual clarity, soft pastel palette, consistent across the presentation.";
-  return `Create one 16:9 educational illustration for ${subjName(p?.subject)}, grade ${p?.grade || ""}.
-Lesson topic: «${p?.topic || sl.title}». Slide: «${sl.title}». Teach this exact subject: ${details || sl.title}.
-Show the single named object, scene or process from the slide, with only its relevant parts and context. Preserve the species, structure, materials, period or place where specified. For an experiment, show the stated apparatus and arrangement. For art or history, do not invent an attribution or present the image as a reproduction or historical source.${o.real ? " The slide is about a real person, artwork, map or historical document: do not draw a recognisable face of a real person and do not present the result as a reproduction; show a neutral symbolic illustration of the event, place or idea instead." : ""}
-Place the focal object in the middle third, with room to crop and a quiet background on both sides for readable slide text. No text, letters, numerals, logos, watermarks, borders, or other panels.
-${style}${wish ? "\nTeacher’s visual preferences: " + wish : ""}`;
-}
-/* ---------- визуальные планы (js/visualplan.js): без модуля — прежний текст промпта ---------- */
-/* План для уже собранного слайда (title/body markdown): subject, grade, topic урока + slide. */
-function vpPlanForSlide(p, sl) {
-  const VP = window.VisualPlan;
-  if (!VP || typeof VP.planForSlide !== "function") return null;
-  try {
-    const body = String(sl?.body || "").replace(Media.RE, " ").replace(/[#*_`>]/g, " ").replace(/\s+/g, " ").trim();
-    const points = (String(sl?.body || "").match(/(?:^|\n)\s*(?:[-–—*]|\d+[.)])\s+[^\n]+/g) || [])
-      .map(x => x.replace(/^\s*(?:[-–—*]|\d+[.)])\s+/, "").replace(/[\[\]()]/g, " ").trim()).filter(Boolean).slice(0, 6);
-    const plan = VP.planForSlide({ subject: p?.subject, grade: p?.grade, topic: p?.topic || "",
-      slide: { title: String(sl?.title || "").replace(/[#*_`]/g, "").trim(), body: body.slice(0, 1500), points } });
-    return plan && typeof plan === "object" ? plan : null;
-  } catch (e) { console.warn("visualplan", e); return null; }
-}
-/* v1.2 (grounded-only): символический план — объект не распознан из темы/фактов, рисовать
-   «по ассоциации» нельзя. Групповая тема без grounded-объекта («Простейшие», «Кислоты»)
-   ведёт себя так же (уточнение Lead). Без API движка — false: прежнее поведение. */
-function vpIsSymbolicPlan(plan) {
-  if (!plan || typeof plan !== "object") return false;
-  const VP = window.VisualPlan;
-  if (!VP) return false;
-  try {
-    if (typeof VP.isSymbolic === "function" && VP.isSymbolic(plan) === true) return true;
-  } catch (e) { console.warn("visualplan", e); }
-  try {
-    if (typeof VP.grounding === "function") {
-      const g = VP.grounding(plan);
-      if (g && typeof g === "object") {
-        if (g.symbolic === true) return true;
-        if (g.topicType === "group" && g.grounded !== true) return true;
-      }
-    }
-  } catch (e) { console.warn("visualplan", e); }
-  return false;
-}
-/* Собственные изображения урока (data/lesson-images.js) по subject+grade+topic.
-   Основной путь — Deck.lessonImages; запасной — прямая выборка из UCHU_LESSON_IMAGES. */
-function vpLessonImages(p) {
-  const out = [];
-  try {
-    if (window.Deck && typeof window.Deck.lessonImages === "function") {
-      const list = window.Deck.lessonImages(p || {});
-      if (Array.isArray(list)) list.forEach(im => { if (im && im.img) out.push(im); });
-      if (out.length) return out;
-    }
-  } catch (e) { console.warn("lessonImages", e); }
-  try {
-    const B = window.UCHU_LESSON_IMAGES;
-    if (!B || !B.lessons || !B.images || !p) return out;
-    const norm = s => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
-    const grade = String(p.grade == null ? "" : p.grade), subject = String(p.subject || ""), t = norm(p.topic);
-    let hit = null;
-    for (const e of Object.values(B.lessons)) {
-      if (!e) continue;
-      if (String(e.subject || "") !== subject || String(e.grade == null ? "" : e.grade) !== grade) continue;
-      const k = norm(e.topic);
-      if (k === t || (t.length >= 8 && (k.startsWith(t) || t.startsWith(k)))) { hit = e; break; }
-    }
-    if (!hit) return out;
-    (hit.keys || []).forEach((k, i) => {
-      const im = B.images[k]; if (!im || !im.img) return;
-      out.push({ ...im, caption: (hit.caps || [])[i] || im.caption, title: String((hit.caps || [])[i] || im.title || "").split(" — ")[0] });
-    });
-  } catch (e) { console.warn("lessonImages", e); }
-  return out;
-}
-/* v1.2: символическим слайдам — реальные изображения урока из библиотеки вместо FLUX.
-   Возвращает число слайдов, получивших картинку. */
-function vpSymbolicLibrary(indexes, slides, parts, p) {
-  if (!indexes || !indexes.length) return 0;
-  const lib = vpLessonImages(p);
-  if (!lib.length) return 0;
-  const used = new Set();
-  for (const sl of slides) for (const m of String(sl && sl.body || "").matchAll(Media.RE)) used.add(m[2]);
-  /* картографические изображения библиотеки не ставим (правило методиста) */
-  const libMap = /карт[аыуеой]|картосхем|атлас|\bmap\b/i;
-  const free = [...new Map(lib.filter(im => im.img && !used.has(im.img) && !libMap.test([im.title, im.caption, im.desc].join(" "))).map(im => [im.img, im])).values()];
-  let n = 0;
-  for (const i of indexes) {
-    const im = free.shift(); if (!im) break;
-    const sl = slides[i]; if (!sl) continue;
-    try {
-      /* заготовку поиска убираем: библиотечная картинка приоритетнее */
-      const body = String(sl.body || "").replace(Media.RE, (raw, _cap, src, opts) => replaceableDeckPic(src, opts) ? "" : raw).trim();
-      const cap = String(im.title || im.caption || sl.title || "Иллюстрация").slice(0, 120);
-      sl.body = [Media.mdImage(cap, im.img, {}), body].filter(Boolean).join("\n\n");
-      sl.set.afs = undefined;
-      parts[i] = SlideEditor.build(sl);
-      n++;
-    } catch (e) { console.warn("deck library pic", e); }
-  }
-  return n;
-}
-/* Пожелание учителя — пользовательский ввод: убираем слова, которые провоцируют текст на картинке. */
-function vpCleanWish(w) {
-  const s = String(w || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-  if (!s) return "";
-  return s
-    .replace(/(?:без|никаких|no)\s+(?:текста|надписей|букв|цифр|подписей|логотипов|text|letters|numbers|labels|logos|watermark)/gi, " ")
-    // кириллица: \b в JS работает только для латиницы, поэтому основы слов режем без границ
-    .replace(/(?:текст[а-яё]*|надпис[а-яё]*|букв[а-яё]*|цифр[а-яё]*|подпис[а-яё]*|логотип[а-яё]*)/gi, " ")
-    .replace(/\b(?:text|texts|letter|letters|number|numbers|label|labels|caption|captions|logo|logos|watermark|watermarks)\b/gi, " ")
-    .replace(/\s+([,.;:])/g, "$1").replace(/\s*,\s*,+/g, ",")
-    .replace(/\s+/g, " ").replace(/^[,;:\s]+|[,;:\s]+$/g, "").trim();
-}
-/* Промпт из плана: английский базовый текст, пожелание — одной строкой перед NEG_TAIL. */
-function vpImagePrompt(base, wish = "") {
-  const prompt = String(base || "").trim();
-  if (!prompt || /[А-Яа-яЁё]/.test(prompt)) return "";
-  const tail = String(window.VisualPlan?.NEG_TAIL || "");
-  const w = vpCleanWish(wish);
-  if (!w || !tail || !prompt.endsWith(tail)) return prompt;
-  const head = prompt.slice(0, prompt.length - tail.length).replace(/\s+$/, "");
-  const full = `${head} Teacher's visual preferences: ${w} ${tail}`;
-  return full.length <= 900 ? full : prompt;
-}
-function deckImagePrompt(p, sl, wish = "", o = {}) {
-  const VP = window.VisualPlan;
-  if (VP && typeof VP.planForSlide === "function") {
-    const vp = sl && sl.vp && sl.vp.image_prompt ? sl.vp : vpPlanForSlide(p, sl);
-    if (vp && vp.image_prompt) {
-      if (sl) sl.vp = vp;
-      const clean = vpImagePrompt(vp.image_prompt, wish);
-      if (clean) return clean;
-      /* v1.2: у символического плана промпт уже без предметов — возвращаем его как есть */
-      if (vpIsSymbolicPlan(vp) && vp.image_prompt) return String(vp.image_prompt);
-    }
-  }
-  return deckImagePromptBase(p, sl, vpCleanWish(wish), { ...o, real: o.real ?? REAL_VISUAL.test(`${sl.title || ""} ${sl.body || ""}`) });
-}
-
-/* Незаполненные места под картинки: поиск не нашёл, ИИ не нарисовал — рамку с подсказкой
-   «подберите сами» с презентации убираем. Слайд не остаётся с пустым местом, а картинку
-   всегда можно подобрать или нарисовать заново кнопками в редакторе. */
-const PIC_PENDING = /^(search|commons):/i;
-/* Поисковый SVG-резерв можно обновить, не трогая картинки и схемы учителя. */
-function replaceableDeckPic(src, opts) {
-  if (PIC_PENDING.test(src)) return true;
-  return Media.retryImage(src, opts) !== src;
-}
-function dropPendingPics(md) {
-  if (!md) return md || "";
-  const re = new RegExp((window.Media?.RE || Media.RE).source, "g");
-  const out = String(md).replace(re, (raw, _cap, src) => PIC_PENDING.test(String(src || "")) ? "" : raw);
-  return out.replace(/\n{3,}/g, "\n\n").replace(/[ \t]+$/gm, "").trim();
-}
-const spreadIdx = (arr, n) => { if (n <= 1 || arr.length <= n) return arr.slice(0, Math.max(1, n)); const out = []; for (let k = 0; k < n; k++) out.push(arr[Math.round(k * (arr.length - 1) / (n - 1))]); return [...new Set(out)]; };
-const REAL_VISUAL = /портрет|писател|поэт|художник|композитор|учен|историческ|картина|репродукц|скульптур|памятник|архитектур|карта|фотограф|иллюстрац|биограф|произведен/i;
-/* ИИ-картинки в презентации: слайды без готового изображения, до max штук за один заход.
-   Работает для всех предметов. Поисковые заготовки, которые поиск не заполнил, заменяются
-   нарисованной картинкой. opts.manual — запуск кнопкой из редактора (можно повторно). */
-async function aiDeckPics(L, opts = {}) {
-  const onPct = typeof opts === "function" ? opts : opts?.onProgress;
-  const o = (opts && typeof opts === "object") ? opts : {};
-  const manual = !!o.manual;
-  const pct = v => { try { onPct && onPct(v); } catch (e) { } };
-  const md0 = L?.docs?.slides; if (!md0 || !window.ImageGen || !window.SlideEditor) { pct(100); return { n: 0 }; }
-  const stop = msg => { if (manual) toast(msg, 10000); else if (buildDev()) imgFail(msg); else console.warn("[img]", msg); };
-  if (window.Access && !Access.imagesAllowed()) { stop("ИИ-картинки входят в тариф «С ИИ»: 6 листов в месяц."); pct(100); return { n: 0 }; }
-  if (window.Access && Access.imageLeft() <= 0) { stop("В этом месяце лимит листов с картинками исчерпан. Он обновится в начале следующего месяца."); pct(100); return { n: 0 }; }
-  if (!ImageGen.configured()) { stop("Ключ для картинок не подключён."); pct(100); return { n: 0 }; }
-  const parts = splitSlides(md0), slides = parts.map(SlideEditor.parse);
-  const cand = slides.flatMap((sl, i) => sl.title && !SlideEditor.slideHasTools(sl) &&
-    !/рефлекс|домашн|план урока|условные обозначения|^итог/i.test(sl.title) &&
-    !sl.set.bgimg && !sl.set.stk?.some(s => s.img) &&
-    ![...sl.body.matchAll(Media.RE)].some(m => !replaceableDeckPic(m[2], m[3])) ? [i] : []);
-  const vpOk = window.VisualPlan && typeof window.VisualPlan.planForSlide === "function";
-  const plans = vpOk ? cand.map(i => vpPlanForSlide(L.params, slides[i])) : [];
-  const symIdx = cand.filter((i, k) => plans[k] && vpIsSymbolicPlan(plans[k]));
-  const lib = symIdx.length ? vpSymbolicLibrary(symIdx, slides, parts, L.params) : 0;
-  const genCand = vpOk ? cand.filter((i, k) => !plans[k] || (plans[k].editorial_check?.visual_strategy === "flux_generation" && !vpIsSymbolicPlan(plans[k]))) : cand;
-  const planOf = new Map(cand.map((i, k) => [i, plans[k]]));
-  const max = Math.max(1, Math.min(8, o.max || (manual ? 6 : 4)));
-  if (!genCand.length) {
-    const next0 = SlideEditor.autoFullFrame(SlideEditor.joinSlides(md0, parts), L.params);
-    const clean0 = dropPendingPics(next0);
-    if ((lib || clean0 !== md0) && L.docs.slides === md0) { L.docs.slides = clean0; L.slidesFitted = false; await saveLesson(L); if (state.lesson?.id === L.id) renderLesson(); }
-    if (manual || buildDev()) toast(lib ? `Из библиотеки добавлено картинок: ${lib}.` : cand.length
-      ? "Для оставшихся слайдов визуальный план предусматривает подбор источника или готовой схемы. Можно подобрать картинку или создать иллюстрацию для отдельного слайда."
-      : "Нет слайдов для пакетной генерации. Картинку можно создать отдельно из меню слайда.", 9000);
-    pct(100);
-    return { n: 0, lib, cleaned: clean0 !== md0 };
-  }
-  const pick = spreadIdx(genCand, max);
-  if (manual || buildDev()) toast(manual ? "Рисую картинки для презентации…" : "Рисую красивые картинки для презентации…", 90000);
-  pct(5);
-  let n = 0, freeN = 0, lastErr = "";
-  for (let k = 0; k < pick.length; k++) {
-    const i = pick[k];
-    const sl = slides[i], title = sl.title.replace(/[*_`]/g, "");
-    const plan = planOf.get(i);
-    try {
-      const prompt = vpImagePrompt(plan?.image_prompt) || deckImagePrompt(L.params, sl);
-      const im = await ImageGen.image(prompt, { aspect: "16:9", maxW: 1280, kind: n > freeN ? "part" : "sheet" });
-      const response = await fetch(im.url);
-      if (!response.ok) throw new Error("Не удалось загрузить изображение.");
-      const blob = await response.blob();
-      if (!blob.size || !/^image\//i.test(blob.type)) throw new Error("Генератор вернул файл, который не является картинкой.");
-      if (L.docs.slides !== md0) { stop("Презентация изменилась во время генерации. Запустите её ещё раз."); pct(100); return { n: 0 }; }
-      const id = "img-" + uid(); await Store.put("images", id, blob);
-      const body = sl.body.replace(Media.RE, (raw, _cap, src, opts) => replaceableDeckPic(src, opts) ? "" : raw).trim();
-      sl.body = [Media.mdImage(`${title} — иллюстрация (нейросеть)`, "idb:" + id, {}), body].filter(Boolean).join("\n\n");
-      sl.set.afs = undefined;
-      parts[i] = SlideEditor.build(sl); n++;
-      if (im.free) freeN++;
-    } catch (e) { console.warn("deck pic", e); lastErr = String(e.message || e); if ([401, 402, 403, 429].includes(e.status)) break; }
-    pct(5 + ((k + 1) / Math.max(1, pick.length)) * 90);
-  }
-  const next = SlideEditor.autoFullFrame(SlideEditor.joinSlides(md0, parts), L.params);
-  const clean = dropPendingPics(next);
-  if ((n || lib) && L.docs.slides === md0) {
-    L.docs.slides = clean; L.slidesFitted = false;
-    if (n && freeN < n) window.Access?.countImage(1);
-    await saveLesson(L); if (state.lesson?.id === L.id) renderLesson();
-    if (manual || buildDev()) toast(freeN === n && n
-      ? `Добавлено картинок: ${n}. Их нарисовал бесплатный запасной генератор: общие ключи ИИ на сервере сейчас не работают, поэтому в углу каждой картинки — небольшая подпись сервиса. Лимит тарифа не потрачен.`
-      : n ? `Добавлено ИИ-картинок: ${n}.` : "Картинки взяты из библиотеки урока.", 9000);
-    pct(100);
-    return { n, freeN, lib, cleaned: clean !== md0 };
-  }
-  if (!n) {
-    const m = "Нейросеть не нарисовала ни одной картинки" + (lastErr ? ": " + lastErr : ".");
-    if (manual || (imgTechFail(lastErr) && !ImageGen.isDevUser())) { if (manual || buildDev()) toast(manual ? "Не удалось нарисовать: " + (lastErr || "нет ответа") + ". Можно подобрать картинку поиском — кнопка «Подобрать картинки»." : "ИИ-картинки сейчас недоступны: презентация собрана с изображениями, которые сайт подобрал сам, лимит картинок не потрачен. Попробуйте позже.", 12000); }
-    else if (buildDev()) imgFail(m);
-    else console.warn("[img]", m);
-    if (clean !== md0 && L.docs.slides === md0) { L.docs.slides = clean; L.slidesFitted = false; await saveLesson(L); if (state.lesson?.id === L.id) renderLesson(); }
-  }
-  pct(100);
-  return { n, freeN, lib, cleaned: clean !== md0 };
-}
-/* Кнопка в редакторе презентации: догенерировать картинки во всю презентацию (можно повторно). */
-window.DeckAiPics = { run: (o = {}) => aiDeckPics(state.lesson, { manual: true, max: 6, ...o }), dropPending: dropPendingPics };
-/* рабочий лист «фотографией»: страницы рисует нейросеть, текст берётся из готового листа */
-async function aiSheetPhotos(L, setPct) {
-  if (!L.docs?.worksheet || !window.ImageGen) return;
-  if (window.Access && (!Access.imagesAllowed() || Access.imageLeft() <= 0)) { imgFail("ИИ-листы входят в тариф «С ИИ», в пределах месячного лимита: 6 листов в месяц."); return; }
-  if (!ImageGen.configured()) { imgFail("Ключ для картинок не подключён."); return; }
-  try {
-    const ph = await ImageGen.photos({ ...L.params, topic: L.title }, L.docs.worksheet, (i, n) => setPct && setPct(10 + Math.round(i / n * 80)));
-    if (!ph.length) throw new Error("нейросеть не вернула страницы");
-    window.Access?.countImage(1);
-    L.art = { ...(L.art || {}), photos: ph }; await saveLesson(L);
-    toast("Лист нарисован. Это картинка: она не редактируется. Редактируемая версия — Word.", 7000);
-  } catch (e) { console.error(e); imgFail("Нейросеть не нарисовала лист: " + (e.message || e)); }
 }
 /* ---------- текст произведения до сборки урока литературы ---------- */
 /* литература: текст произведения запрашиваем сразу при выборе темы, а не после «Создать» */
@@ -2875,7 +2589,6 @@ async function runJob(L, p, type, gen, formats, useAi, hideTech) {
       const pending = gen.filter(doc => L.status[doc] !== "ok");
       for (const doc of pending) { delete L.docs[doc]; L.status[doc] = "wait"; }
       L.built = "noai";
-      delete L._after;
       const job = loadJob();
       if (job?.id === L.id) saveJob({ ...job, useAi: false });
       await saveLesson(L);
@@ -2929,8 +2642,7 @@ async function runJobContent(L, p, type, gen, formats, useAi, hideTech) {
   if (state.lesson?.id === L.id) renderLesson();
   await saveLesson(L);
 }
-async function finishPresentationOptions(L, p, opts) {
-  if (L._after) { const after = L._after; delete L._after; await after(opts); }
+async function finishPresentationOptions(L, p) {
   const quiz = window.QuizLink;
   if (quiz?.wanted() && !L.quiz) {
     const stop = startQuizGen(L);
@@ -2954,15 +2666,14 @@ async function finishPresentationOptions(L, p, opts) {
     } catch { }
   }
 }
-async function finishDeck(md, L, p, refresh, { stickers = false } = {}) {
+async function finishDeck(md, L, p, refresh) {
   md = window.Deck?.repairPresentation?.(md, p, { generated: true }) ?? md;
   const ctx = { subject: p.subject, grade: p.grade, topic: p.topic, goal: p.plan?.goal || p.plan?.idea || "" };
   const editor = window.SlideEditor;
   if (!editor) return Media.autoFill(md, refresh, ctx).catch(() => md);
-  let out = await editor.fillImages(md, ctx, refresh).catch(() => md);
-  if (stickers) out = await editor.stickerize(out, { lesson: L }).catch(() => out);
+  const out = await editor.fillImages(md, ctx, refresh).catch(() => md);
   L.slidesFitted = false;
-  return editor.autoFullFrame(out, p);
+  return out;
 }
 /* ---------- другие предметы (математика и далее): документы собирает модуль предмета, нейросеть — по его заданию ---------- */
 /* тема без готового материала: нейросеть собирает слайды по готовому конспекту (материал, задания, ответы – сразу после задания) */
@@ -3188,7 +2899,7 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
       L.docs[f] = md; L.status[f] = L.generationWarnings?.[f] ? "err" : "ok"; state.gen = null;
       await saveLesson(L); if (state.lesson?.id === L.id) renderLesson();
     }
-    await finishPresentationOptions(L, p, { slidesOnly: true });
+    await finishPresentationOptions(L, p);
   } finally { state.gen = null; }
   if (hideTech && L.docs.conspect) { L.tech = L.docs.conspect; delete L.docs.conspect; delete L.status.conspect; }
   await saveLesson(L); if (state.lesson?.id === L.id) renderLesson();
@@ -3243,7 +2954,7 @@ async function buildWithAi(L, p, type, formats) {
       autoTheme(L, p);
       const r = await Deck.build(cmd, p, type, { ai: true, signal });
       L.deckOutline = r.cards; state.gen.pct = 60; updateProgress();
-      const slides = await finishDeck(r.md, L, p, (d, n) => { state.gen.pct = 60 + Math.round(d / n * 35); updateProgress(); }, { stickers: true });
+      const slides = await finishDeck(r.md, L, p, (d, n) => { state.gen.pct = 60 + Math.round(d / n * 35); updateProgress(); });
       if (signal.aborted) throw { code: "cancelled" };
       L.docs.slides = slides; L.status.slides = "ok";
       state.gen = null; await saveLesson(L); if (state.lesson?.id === L.id) renderLesson();
@@ -3528,7 +3239,7 @@ async function buildWithoutAi(L, p, type, formats) {
     if (f === "slides" && window.Deck?.mediaFill && L.deckOutline?.some(c => c.auto && c.kind === "video")) { state.gen.pct = 58; updateProgress(); L.deckOutline = await Deck.mediaFill(L.deckOutline).catch(() => L.deckOutline); md = Deck.toMarkdown(L.deckOutline, p); }
     if (f === "slides") {
       state.gen.pct = 60; updateProgress();
-      md = await finishDeck(md, L, p, (d, n) => { state.gen.pct = 60 + Math.round(d / n * 35); updateProgress(); }, { stickers: true });
+      md = await finishDeck(md, L, p, (d, n) => { state.gen.pct = 60 + Math.round(d / n * 35); updateProgress(); });
     }
     /* MaterialResolver в урок не добавляем: справки, типовые задания и темы года не должны попадать в конспект */
     if (signal.aborted) throw { code: "cancelled" };
@@ -3882,39 +3593,11 @@ function renderDownloads() {
   document.addEventListener("DOMContentLoaded", () => { const side = document.querySelector("aside"); if (side) { side.addEventListener("input", later); side.addEventListener("click", later); } later(); });
   document.addEventListener("uchu:lessonSaved", later);
 })();
-function syncStyleChoices() {
-  const on = k => !!document.querySelector(`#formats input[value="${k}"]`)?.checked, can = !!(window.ImageGen && (!window.Access || Access.imagesAllowed()));
-  const set = (box, chk, name, note, show) => {
-    const el = $(box), c = $(chk); if (!el || !c) return;
-    const ui = window.UCHU_SITE?.imageGenUi !== false;
-    el.hidden = !show || !ui; c.disabled = !can || !ui; if (!can || !ui) c.checked = false;
-    const r = document.querySelector(`input[name="${name}"][value="${c.checked ? "ai" : (name === "wsPics" ? "plain" : "real")}"]`); if (r) r.checked = true;
-    if ($(note)) $(note).textContent = can ? "" : "(тариф с ИИ)";
-  };
-  set("#deckStyle", "#deckAiChk", "deckPics", "#deckAiNote", on("slides"));
-  // Рабочий лист всегда остаётся текстовым: ИИ-картинки и «красивое оформление»
-  // для него больше не предлагаем и не запускаем.
-  set("#wsStyle", "#wsAiChk", "wsPics", "#wsAiNote", false);
-  const wc = $("#wsAiChk"); if (wc) { wc.checked = false; wc.disabled = true; }
-  const wp = document.querySelector('input[name="wsPics"][value="plain"]'); if (wp) wp.checked = true;
-  // Для презентации ИИ-картинки включаются по умолчанию, как только тариф/ключ это разрешает.
-  // Пользователь может снять галочку — тогда выбор запоминается на этот сеанс.
-  const dc = $("#deckAiChk");
-  if (dc && can && on("slides") && (window.UCHU_SITE?.imageGenUi !== false) && !dc.dataset.touched) {
-    dc.checked = true;
-    const r = document.querySelector('input[name="deckPics"][value="ai"]'); if (r) r.checked = true;
-  }
-}
-$("#deckAiChk")?.addEventListener("change", e => { e.target.dataset.touched = "1"; syncStyleChoices(); });
-$("#wsAiChk")?.addEventListener("change", e => { e.target.dataset.touched = "1"; syncStyleChoices(); });
-document.addEventListener("uchu:access", () => { try { syncStyleChoices(); } catch { } });
 function syncTools() {
-  syncStyleChoices();
   const L = state.lesson, has = !!(L && L.docs[state.active]), busy = isGenerating();
   if ($("#docEditActions")) $("#docEditActions").hidden = !has;
   if ($("#wsPageStatus") && (state.active !== "worksheet" || !has || busy)) $("#wsPageStatus").hidden = true;
   { const bm = $("#btnMore"); if (bm) { const bx = $("#wsMoreBox"); if (bx) bx.hidden = !(state.active === "worksheet" && has); bm.hidden = false; const n = state.lesson?.more?.length || 0, left = window.Access ? Access.sheetsLeft() : Infinity; bm.textContent = "➕ Добавить лист" + (n ? ` (уже +${n})` : "") + (left === Infinity ? "" : ` · осталось ${left}`); } }
-  { const ws = state.active === "worksheet" && has && !!window.ImageGen; $("#btnDeco").hidden = true;  if (ws) $("#btnDeco").textContent = state.lesson.art?.banner ? "🎨 Нарисовать другой" : "🎨 Оформить красиво"; }
   $("#btnPackZip").hidden = state.active !== "pack" || !has; $("#btnDocx").hidden = state.active === "slides"; { const dev = !window.Access || !Access.commercial() || Access.isDev(), isWs = state.active === "worksheet" && has; $("#btnPng").hidden = !(isWs && (state.lesson.art?.banner || state.lesson.art?.slots?.length)); $("#btnMdToggle").hidden = !dev; } $("#btnPptx").hidden = state.active !== "slides"; if (window.WorkSearch) WorkSearch.syncBtn();
   ["#btnDocx", "#btnPptx", "#btnPdf", "#btnMdToggle"].forEach(id => $(id).disabled = !has || busy);
   { const fx = $("#btnFixDoc"); if (fx) { fx.hidden = !has; fx.disabled = !has || busy; fx.textContent = `🔎 Проверить формулировки · ${window.Usage?.cost?.("edit") || "ИИ"}`; fx.title = `Проверить формулировки, условия и ответы (расход ИИ ${window.Usage?.cost?.("edit") || "учитывается"})`; } }
@@ -4471,42 +4154,6 @@ function memoDocx(toks, D, emit, swap, out) {
     if (pi < parts.length - 1) out.push(new D.Paragraph({ text: "", pageBreakBefore: true }));
   });
 }
-/* ---------- Nano Banana: подключение и оформление рабочего листа ---------- */
-window.imageKeyForm = imageKeyForm;
-function imageKeyForm(host, onDone) {
-  const c = ImageGen.cfg(), P = ImageGen.PRESET, esc2 = esc;
-  host.innerHTML = (`
-    <label class="small"><b>Как подключаемся</b></label>
-    <select id="igProv" style="width:100%">${Object.entries(P).map(([k, v]) => `<option value="${k}"${k === c.provider ? " selected" : ""}>${esc2(v.name)}</option>`).join("")}</select>
-    <p class="small" id="igHint"></p>
-    <div id="igKeyBox"><label class="small"><b>Ключ (токен)</b></label><input id="igKey" type="text" class="secret" name="img-api-credential" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" style="width:100%" value="${esc2(c.key)}"></div>
-    <div id="igBaseBox"><label class="small"><b>Адрес API</b></label><input id="igBase" style="width:100%" placeholder="https://…/v1" value="${esc2(c.base)}"></div>
-    <div id="igModelBox"><label class="small"><b>Нейросеть</b></label><select id="igModelSel" style="width:100%">${ImageGen.MODELS.map(x => `<option value="${x.id}"${x.id === c.model ? " selected" : ""}>${esc2(x.name)}</option>`).join("")}<option value="">Другая (впишу название ниже)</option></select><input id="igModel" style="width:100%;margin-top:6px" placeholder="название модели из кабинета сервиса" value="${esc2(c.model)}"></div>
-    <div id="igProxyBox"><label class="small"><b>Адрес серверной функции</b></label><input id="igProxy" style="width:100%" placeholder="https://functions.yandexcloud.net/…" value="${esc2(c.proxy)}"></div>
-    <label class="check"><input type="checkbox" id="igOn" ${c.on ? "checked" : ""}> Включено</label>
-    <div id="igOut" class="small" style="margin:10px 0;min-height:24px"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm teal" id="igTest">Проверить и нарисовать тест</button><button class="btn sm flame" id="igSave">Сохранить</button><button class="btn plain sm" id="igDel">Стереть ключ</button></div>`); const m = host;
-  /* у каждого способа подключения — свои ключ, адрес и модель; при переключении подставляются именно они (или значения по умолчанию), чужие не переносятся */
-  const mem = { ...(c.by || {}) }; let cur = c.provider; mem[cur] = { key: c.key, base: c.base, model: c.model, proxy: c.proxy };
-  const q = id => m.querySelector(id), read = () => ({ provider: q("#igProv").value, key: q("#igKey").value.trim(), base: q("#igBase").value.trim(), model: (q("#igModelSel").value && q("#igProv").value === "hub" ? q("#igModelSel").value : q("#igModel").value.trim()), proxy: q("#igProxy").value.trim(), on: q("#igOn").checked, path: ImageGen.cfg().path });
-  const paint = () => { const p = q("#igProv").value, pr = P[p]; q("#igHint").textContent = pr.hint; q("#igKeyBox").hidden = p === "proxy"; q("#igBaseBox").hidden = p === "gemini" || p === "proxy"; q("#igModelBox").hidden = p === "proxy"; q("#igProxyBox").hidden = p !== "proxy"; q("#igModel").placeholder = pr.model; q("#igBase").placeholder = pr.base || "https://…/v1"; };
-  const grab = () => ({ key: q("#igKey").value.trim(), base: q("#igBase").value.trim(), model: (q("#igProv").value === "hub" && q("#igModelSel").value) ? q("#igModelSel").value : q("#igModel").value.trim(), proxy: q("#igProxy").value.trim() });
-  q("#igProv").onchange = () => {
-    mem[cur] = grab(); cur = q("#igProv").value; const pr = P[cur], v = mem[cur] || {};
-    q("#igKey").value = v.key || ""; q("#igBase").value = v.base || pr.base || ""; q("#igModel").value = v.model || pr.model || ""; q("#igProxy").value = v.proxy || "";
-    if (cur === "hub") { const has = ImageGen.MODELS.some(x => x.id === q("#igModel").value); q("#igModelSel").value = has ? q("#igModel").value : ""; }
-    paint();
-  };
-  const hubSync = () => { const hub = q("#igProv").value === "hub", cust = !q("#igModelSel").value; q("#igModelSel").hidden = !hub; q("#igModel").hidden = hub && !cust; if (hub && !cust) q("#igModel").value = q("#igModelSel").value; };
-  q("#igModelSel").onchange = () => { q("#igModel").value = q("#igModelSel").value; hubSync(); };
-  const _p = q("#igProv").onchange; q("#igProv").onchange = () => { _p(); hubSync(); };
-  paint(); hubSync(); if (q("#igProv").value === "hub" && !q("#igBase").value) q("#igBase").value = P.hub.base;
-  // выбор и поля запоминаются сразу, без кнопки: смена нейросети и вставленный ключ не теряются и не подменяются
-  m.addEventListener("change", () => { try { mem[cur] = grab(); ImageGen.save({ ...read(), by: mem }); } catch { } });
-  q("#igSave").onclick = () => { mem[cur] = grab(); ImageGen.save({ ...read(), by: mem }); toast("Личный ключ сохранён в этом браузере."); syncTools(); try { onDone && onDone(); } catch { } };
-  q("#igDel").onclick = () => { mem[cur] = { ...grab(), key: "" }; ImageGen.save({ ...read(), key: "", by: mem }); q("#igKey").value = ""; toast("Ключ стёрт из этого браузера."); try { onDone && onDone(); } catch { } };
-  q("#igTest").onclick = async () => { mem[cur] = grab(); ImageGen.save({ ...read(), by: mem }); const o = q("#igOut"); o.textContent = "Проверяю… обычно до 30 секунд"; const r = await ImageGen.test(); o.innerHTML = r.ok ? `✅ Работает (${(r.ms / 1000).toFixed(1)} с).<br><img src="${r.url}" alt="" style="width:96px;height:96px;border:2px solid var(--ink);border-radius:12px;margin-top:6px">` : `❌ ${esc2(r.error)}`; };
-}
 /* дополнительный лист с НОВЫМИ заданиями по той же теме; пишет языковая модель, за каждый лист списывается лимит тарифа */
 async function addExtraSheet() {
   const L = state.lesson; if (!L || !L.docs.worksheet) return;
@@ -4524,25 +4171,6 @@ async function addExtraSheet() {
     toast(`Лист ${n} готов. Он сохранится отдельным Word-файлом вместе с основным листом.`, 8000);
   } catch (e) { console.error(e); toast("Не получилось добавить лист: " + (e.message || e.code || e), 9000); }
   finally { b.disabled = false; }
-}
-async function decorateWorksheet(L0, auto, setPct) {
-  const L = L0 && L0.docs ? L0 : state.lesson; if (!L || !L.docs.worksheet) return;
-  if (window.Access && !Access.imagesAllowed()) { auto ? imgFail("Красивые рабочие листы с картинками входят в тариф «С ИИ».") : Access.open("Красивые рабочие листы с картинками входят в тариф «С ИИ»."); return; }
-  if (!ImageGen.configured()) { if (ImageGen.isDevUser()) { imgFail("Ключ для картинок не подключён."); return; } imgFail("Картинки для рабочих листов пока подключаются, скоро заработают."); return; }
-  if (window.Access && Access.imageLeft() <= 0) { imgFail("В этом месяце лимит листов с картинками исчерпан. Он обновится в начале следующего месяца."); return; }
-  const b = $("#btnDeco") || { disabled: false, textContent: "" }; b.disabled = true; const t = b.textContent; b.textContent = "Рисую…"; toast("Составляю описание оформления…", 30000);
-  try {
-    toast("Нейросеть-оформитель выбирает места для картинок и рисует, до двух минут…", 120000);
-    setPct && setPct(15);
-    const pr = { ...L.params, topic: L.title }, bn = await ImageGen.image(await ImageGen.bannerWithBrief(pr), { aspect: "16:9", maxW: 1320, strip: 6 });
-    if (!bn.free) window.Access?.countImage(1); // бесплатный запасной генератор лимит тарифа не тратит
-    L.art = { ...(L.art || {}), banner: bn }; delete L.art.pages; delete L.art.gallery;
-    setPct && setPct(55);
-    try { const sl = await ImageGen.slots(pr, L.docs.worksheet); L.art.slots = sl; } catch (e) { console.warn("slots", e); }
-    await saveLesson(L); if (state.lesson?.id === L.id) renderLesson();
-    toast(bn.free ? "Готово. Картинки нарисовал бесплатный запасной генератор: общий ключ ИИ на сервере сейчас не работает, в углу картинок — небольшая подпись сервиса. Лимит тарифа не потрачен." : "Готово. Картинки добавлены к заданиям рабочего листа.", bn.free ? 14000 : 6000);
-  } catch (e) { console.error(e); const m = "Нейросеть не нарисовала картинки: " + (e.message || e); if (imgTechFail(m) && !ImageGen.isDevUser()) toast("ИИ-картинки сейчас недоступны: у сайта перестал работать ключ ИИ. Лист остался без них, лимит картинок не потрачен.", 12000); else imgFail(m); }
-  finally { b.disabled = false; b.textContent = t; }
 }
 /* зеркальные поля для двусторонней печати: в docx это w:mirrorMargins в settings.xml (библиотека docx такого параметра не даёт) */
 function wsClean(md) { return wsStripTech(md).replace(Media.RE, (m, cap) => cap ? `*Иллюстрация: ${cap}*` : "").replace(/<!--[\s\S]*?-->/g, ""); }
@@ -5506,7 +5134,7 @@ function bind() {
   $("#topic").addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); openTopicPanel(); $("#topicPanel button")?.focus(); } if (e.key === "Escape") $("#topicPanel").hidden = true; });
   $("#topicBtn").onclick = () => { if ($("#topicPanel").hidden) openTopicPanel(); else { $("#topicPanel").hidden = true; $("#topicBtn").setAttribute("aria-expanded", "false"); } };
   document.addEventListener("click", e => { if (!e.target.closest(".combo")) { $("#topicPanel").hidden = true; $("#topicBtn").setAttribute("aria-expanded", "false"); } });
-  $$("#formats > .check > input:not([id])").forEach(i => i.onchange = () => { if (i.value === "conspect" && i.checked && window.Access && !Access.techAllowed()) { i.checked = false; Access.open("Технологическая карта по ФРП входит в тариф «С ИИ» — для проверки оформления и сдачи."); } readForm(); syncStyleChoices(); });
+  $$("#formats > .check > input:not([id])").forEach(i => i.onchange = () => { if (i.value === "conspect" && i.checked && window.Access && !Access.techAllowed()) { i.checked = false; Access.open("Технологическая карта по ФРП входит в тариф «С ИИ» — для проверки оформления и сдачи."); } readForm(); });
   syncTechCheck(); document.addEventListener("uchu:access", syncTechCheck);
   // подсветка в шапке следует за курсором (пальцем)
   const hero = document.querySelector(".hero"), gd = hero?.querySelector(".glow-dot");
@@ -5546,7 +5174,6 @@ function bind() {
   $("#refineScope")?.addEventListener("change", () => { syncRefineScope(); paintCosts(); });
   window.addEventListener("uchu:access", () => { try { syncRefineScope(); } catch { } });
   $("#btnMore").onclick = () => addExtraSheet();
-  $("#btnDeco").onclick = () => decorateWorksheet();
   $("#btnPackZip").onclick = guarded(() => exportOne(state.lesson, "pack", "zip")); $("#btnDocx").onclick = guarded(exportDocx); $("#btnAppxMat").onclick = guarded(exportAppx); $("#btnPng").onclick = guarded(exportPng); $("#btnPptx").onclick = guarded(exportPptx); $("#btnPdf").onclick = guarded(exportPdf);
   // материалы
   const drop = $("#matDrop");

@@ -79,11 +79,11 @@ console.log("6. Интерфейс кабинета использует эти 
   ok(dev.includes("Название (подпись, не адрес)"), "поле названия подписано понятно");
 }
 
-console.log("7. Сервис по умолчанию у каждого пула свой (текст — DeepSeek, картинки — AITUNNEL)");
+console.log("7. В кабинете есть только текстовый пул");
 {
   const dev = read("js/devmode.js");
   ok(dev.includes('defaultName: "DeepSeek"'), "текстовому пулу передан DeepSeek");
-  ok(dev.includes('defaultName: "AITUNNEL"'), "пулу картинок передан AITUNNEL");
+  ok(!dev.includes('id="dvKeyImg"'), "пул генерации изображений скрыт");
   ok(dev.includes("esc(o.defaultName"), "предупреждение берёт сервис из пула, а не жёстко AITUNNEL");
   const bad = /color:#b42318">Адрес API не задан/.test(dev);
   ok(!bad, "нет красного «уходят в AITUNNEL» для всех пулов сразу");

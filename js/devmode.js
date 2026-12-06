@@ -217,7 +217,6 @@ const Dev = (() => {
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     return j;
   }
-  const imgKeysApi = body => keysApi(body, "/admin/imgkeys");
   function secKeys(b) {
     b.innerHTML = `<h2>Ключи ИИ</h2>
       <p class="small">Только кабинет разработчика. Обычные учителя этих настроек не видят: для них работает общий пул сайта.</p>
@@ -227,12 +226,10 @@ const Dev = (() => {
       </div>
       <div id="dvKeyCommon">
         <section class="dev-card" id="dvKeyText"></section>
-        <section class="dev-card" id="dvKeyImg"></section>
         <section class="dev-card" id="dvKeyTest"></section>
       </div>
       <div id="dvKeyPersonal" hidden>
         <section class="dev-card" id="dvKeyOwnText"></section>
-        <section class="dev-card" id="dvKeyOwnImg"></section>
       </div>`;
     const tabs = [...b.querySelectorAll("[data-keytab]")];
     const common = b.querySelector("#dvKeyCommon"), personal = b.querySelector("#dvKeyPersonal");
@@ -302,12 +299,6 @@ const Dev = (() => {
       warn: "<b>Это общий ключ.</b> Расход идёт с баланса этого аккаунта. Сюда не вставляйте личный ключ разработчика.",
       help: "<p class=\"small\">DeepSeek или сторонний OpenAI-совместимый сервис. Если адрес не задан, запросы идут в DeepSeek (https://api.deepseek.com). Запросы учителей идут по кругу; ошибка или лимит — переход на следующий слот.</p>"
     });
-    pool(b.querySelector("#dvKeyImg"), {
-      api: imgKeysApi, models: window.ImageGen?.MODELS, defModel: "flux-schnell", title: "Общие ключи — картинки", who: "учителя на тарифе «С ИИ»", envName: "IMG_POOL", defaultName: "AITUNNEL", images: true,
-      keyPh: "Ключ сервиса картинок", modelPh: "Модель, например flux.1-schnell",
-      warn: "<b>Это общий ключ для картинок.</b> Он не связан с текстовыми ключами. Расход идёт с баланса этого аккаунта.",
-      help: "<p class=\"small\">OpenAI-совместимый /images/generations. Ключ и адрес должны быть от одного сервиса — иначе сервис ответит 401 «недействительный токен». Если адрес не задан, запросы идут в AITUNNEL по умолчанию: ключ Intelion (<b>ic-…</b>) так работать не будет — для него адрес <b>https://aiapi.intelion.cloud/v1</b> и модель <b>flux.1-schnell</b>. При ошибке или лимите запрос уходит на следующий слот, учитель ошибки не видит.</p>"
-    });
     testPayCard(b.querySelector("#dvKeyTest"));
 
     const personalText = b.querySelector("#dvKeyOwnText");
@@ -341,10 +332,6 @@ const Dev = (() => {
     };
     drawPersonalText();
 
-    const personalImg = b.querySelector("#dvKeyOwnImg");
-    personalImg.innerHTML = `<h2>Личный ключ — картинки <span class="tag">только для вас</span></h2>
-      <p class="small">Любой ваш ключ для картинок. Если выключен — работают общие ключи. Формат ключа не проверяется.</p><div id="dvOwnImgForm"></div>`;
-    if (window.imageKeyForm) window.imageKeyForm(personalImg.querySelector("#dvOwnImgForm"), () => {});
     return;
   }
   /* Тестовая оплата: тариф начисляется без денег — чтобы проверить ИИ сайта (общие ключи DeepSeek) и учёт токенов */

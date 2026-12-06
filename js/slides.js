@@ -122,13 +122,25 @@ const SlideEditor = (() => {
     const lines = content.split("\n"), ti = lines.findIndex(l => /^#{1,2}\s/.test(l));
     let title = ti >= 0 ? lines[ti].replace(/^#{1,2}\s+/, "") : "";
     const level = ti >= 0 ? (lines[ti].startsWith("## ") ? 2 : 1) : 2;
-    let body = lines.filter((_, i) => i !== ti).join("\n").trim();
-    body = body.replace(Media.RE, (raw, cap, src, opts) => {
-      const retry = Media.retryImage(src, opts);
-      if (retry === src) return raw;
-      const { fallback, ...meta } = Media.parseOpts(opts);
-      return Media.mdImage(cap, retry, meta);
-    });
+    const originalBody = lines.filter((_, i) => i !== ti).join("\n").trim();
+    const bodyWithoutOldImages = originalBody.replace(Media.RE, (raw, cap, src, opts) =>
+      Media.obsoleteVisual(src, cap, opts) ? "" : raw).trim();
+    let body = bodyWithoutOldImages.replace(Media.RE, (raw, _cap, src, opts) =>
+      /^(search|commons):/.test(src) && (Media.parseOpts(opts).need || Media.textSlide(title)) ? "" : raw).trim();
+    const removedBackground = Media.obsoleteVisual(set.bgimg);
+    if (removedBackground) delete set.bgimg;
+    const removedSticker = set.stk?.some(sticker => Media.obsoleteVisual(sticker.img));
+    if (removedSticker) {
+      set.stk = set.stk.filter(sticker => !Media.obsoleteVisual(sticker.img));
+    }
+    if (removedBackground || body !== originalBody) {
+      delete set.afs;
+      if (!slideImages(body).some(m => resolvedImage(m[2]))) {
+        delete set.acc;
+        if (["image", "gallery"].includes(set.layout)) delete set.layout;
+        if (!set.bgimg) delete set.full;
+      }
+    }
     const legacyGoal = /^(?:(?:тема\s+)?и\s+)?цель урока[.:]?$/i.test(title);
     if (legacyGoal || set.kind === "goal") {
       const lead = body.match(/^\*\*(Сегодня на уроке мы|Цель урока)[.:]?\*\*(?:\n+|$)/i);
@@ -141,7 +153,7 @@ const SlideEditor = (() => {
       const subject = set.subject || state.lesson?.params?.subject || state.lesson?.subject;
       title = `${window.Subjects?.iconOf?.(subject) || "📝"} Проверка знаний: тест по теме`;
     }
-    return { title, level, body, notes, set };
+    return { title, level, body, notes, set, cleanedImages: removedBackground || removedSticker || originalBody !== bodyWithoutOldImages };
   }
   function build(sl) {
     const set = Object.fromEntries(Object.entries(sl.set || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
@@ -589,13 +601,13 @@ const SlideEditor = (() => {
         ${sl.set.full ? `<label class="sx-tl">Плашка <select id="sxFullPos">${[["right", "справа"], ["left", "слева"], ["bottom", "снизу"], ["center", "по центру"]].map(([k, n]) => `<option value="${k}" ${k === (typeof sl.set.full === "string" ? sl.set.full : (sl.set.fullPos || "right")) ? "selected" : ""}>${n}</option>`).join("")}</select></label><label class="sx-tl">Вид <select id="sxFullStyle">${[["frosted", "стекло"], ["paper", "плотная бумага"], ["dark", "тёмная"], ["clear", "прозрачная"]].map(([k, n]) => `<option value="${k}" ${k === (sl.set.fullStyle || "frosted") ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
         <button class="btn sm ghost" id="sxAutoFull" title="Автоматически поставить полные кадры на слайды с одной картинкой и коротким текстом">✨ Полные кадры</button>
         <button class="btn sm ghost" id="sxPickPics" title="Подобрать картинки в пустые места и к шаблонам правила, сравнения, проверки, задания">🖼 Подобрать картинки</button>
-        ${window.UCHU_SITE?.imageGenUi === false ? "" : `<button class="btn sm" id="sxAiPics" title="Нарисовать ИИ-картинки на слайды, где их нет; кнопку можно нажимать повторно — картинки добавятся в оставшиеся слайды">🎨 Картинки ИИ</button>`}
+
         <label class="sx-tl">Картинка <select id="sxAcc">${Object.entries(ACC).map(([k, n]) => `<option value="${k}" ${k === (sl.set.acc || "") ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         ${sl.set.acc === "bg" ? `<label class="sx-tl">Наложение <select id="sxOv">${Object.entries(OV).map(([k, n]) => `<option value="${k}" ${k === (sl.set.ov || "frosted") ? "selected" : ""}>${n}</option>`).join("")}</select></label><input type="range" id="sxOvi" min="0" max="100" step="5" value="${sl.set.ovi ?? 70}" title="Сила наложения" aria-label="Сила наложения">` : ""}
         <span class="sx-ha" role="group" aria-label="Выравнивание текста">${[["left", "⯇", "По левому краю"], ["center", "≡", "По центру"], ["right", "⯈", "По правому краю"]].map(([k, ic, t]) => `<button type="button" class="btn sm ${sl.set.ha === k ? "flame" : "ghost"}" data-ha="${k}" title="${t}" aria-pressed="${sl.set.ha === k}">${ic}</button>`).join("")}<label class="check small"><input type="checkbox" id="sxHaAll"> на всех</label></span>
         <label class="sx-tl">Текст <select id="sxVa">${Object.entries(VA).map(([k, n]) => `<option value="${k}" ${k === (sl.set.va || "top") ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         <button class="btn sm ${sl.set.free ? "flame" : "ghost"}" id="sxFree" title="Блоки и заголовок можно ставить в любое место слайда и менять их ширину">${sl.set.free ? "Свободная вёрстка: вкл" : "Свободная вёрстка"}</button>
-        <button class="btn sm teal" id="sxPic">+ Картинка</button><button class="btn sm flame" id="sxAiPic" title="Нарисовать иллюстрацию к этому слайду нейросетью; можно добавить пожелания">🎨 Создать изображение ИИ</button><button class="btn sm ghost" id="sxYa" title="Открыть Яндекс Картинки по теме слайда">Яндекс Картинки ↗</button>
+        <button class="btn sm teal" id="sxPic">+ Картинка</button><button class="btn sm ghost" id="sxYa" title="Открыть Яндекс Картинки по теме слайда">Яндекс Картинки ↗</button>
         <button class="btn sm ghost" id="sxSplit">Разделить</button><button class="btn sm ghost" id="sxMerge" ${cur >= arr.length - 1 ? "disabled" : ""}>Объединить со следующим</button>
         <button class="btn sm ghost" id="sxUndo" ${undo.length ? "" : "disabled"} title="Отменить (Ctrl+Z)">↶</button><button class="btn sm ghost" id="sxRedo" ${redo.length ? "" : "disabled"} title="Повторить (Ctrl+Y)">↷</button>
         <button class="btn sm ghost" id="sxHtml">Скачать HTML</button>
@@ -617,7 +629,7 @@ const SlideEditor = (() => {
           <div class="sx-frame big" id="sxFrame"><button type="button" class="sx-dots" id="sxDots" title="Действия со слайдом: шаблон, картинка, оформление, дублировать, удалить" aria-label="Меню слайда">⋯</button>${slideHtml(sl, cur, { edit: true })}</div>
           <p class="sx-warn" id="sxWarn" hidden>Текст не помещается даже при минимальном шрифте. Нажмите «Разделить» — слайд разделится на 2–3, весь текст останется.</p>
           <div class="sx-slidebar"><button class="btn sm ghost" id="sxAdd">+ Слайд после</button><button class="btn sm ghost" id="sxDup">Дублировать</button><button class="btn sm ghost" id="sxCopy">Копировать</button><button class="btn sm ghost" id="sxPaste" ${clipboard ? "" : "disabled"}>Вставить</button><button class="btn sm ghost" id="sxUp" ${cur ? "" : "disabled"}>↑</button><button class="btn sm ghost" id="sxDown" ${cur < arr.length - 1 ? "" : "disabled"}>↓</button><button class="btn sm ghost" id="sxDel" ${arr.length > 1 ? "" : "disabled"}>Удалить слайд</button></div>
-          <section class="sx-sugg" aria-label="Картинки к слайду"><div class="sx-sugg-h"><b>Картинки Яндекса к этому слайду</b><input type="text" id="sxQ" class="mini-q" value="${esc(suggestQuery(sl))}" aria-label="Запрос для поиска картинок"><button class="btn sm ghost" id="sxQGo">Найти</button><button class="btn sm ghost" id="sxQYa">Открыть в Яндексе ↗</button></div><div class="sx-sugg-grid" id="sxSugg"><p class="small">Ищу…</p></div></section>
+          <section class="sx-sugg" aria-label="Картинки к слайду"><div class="sx-sugg-h"><b>Изображения к этому слайду</b><input type="text" id="sxQ" class="mini-q" value="${esc(suggestQuery(sl))}" aria-label="Запрос для поиска картинок"><button class="btn sm ghost" id="sxQGo">Найти</button><button class="btn sm ghost" id="sxQYa">Открыть в Яндексе ↗</button></div><div class="sx-sugg-grid" id="sxSugg"><p class="small">Ищу…</p></div></section>
           <details class="slide-notes"><summary><b>Заметки для учителя</b></summary><textarea class="nt" id="sxNotes" rows="3" aria-label="Заметки для учителя">${esc(sl.notes)}</textarea></details>
 
         </div></div>`;
@@ -705,19 +717,8 @@ const SlideEditor = (() => {
     const fst = $s("#sxFullStyle"); if (fst) fst.onchange = e => { const a = slides(); a[cur].set.fullStyle = e.target.value; write(a); rerender(); };
     $s("#sxAutoFull").onclick = applyAutoFullFrames;
     $s("#sxPickPics").onclick = autoPickImages;
-    { const bp = $s("#sxAiPics"); if (bp) bp.onclick = async () => {
-      const Ls = L(); if (!Ls || !window.DeckAiPics?.run) { toast("Модуль ИИ-картинок не загружен — обновите страницу.", 6000); return; }
-      if (bp.disabled) return;
-      const before = Ls.docs.slides, t0 = bp.textContent; bp.disabled = true; bp.textContent = "🎨 Рисую…";
-      try {
-        const r = await window.DeckAiPics.run({ onProgress: pct => { bp.textContent = `🎨 Рисую… ${Math.round(pct)}%`; } });
-        if (r?.n && Ls.docs.slides !== before && L() === Ls) { write(splitSlides(Ls.docs.slides).map(parse)); rerender(); }
-      } catch (e) { toast("Не получилось: " + (e.message || e), 8000); }
-      finally { bp.disabled = false; bp.textContent = t0; }
-    }; }
     $s("#sxPic").onclick = () => addPicture(cur);
-    if (window.UCHU_SITE?.imageGenUi === false) $s("#sxAiPic").hidden = true; else $s("#sxAiPic").onclick = () => aiPicture();
-    $s("#sxAcc").onchange = e => { const v = e.target.value; const a = slides(); const has = new RegExp(Media.RE.source).test(a[cur].body); a[cur].set.acc = v || undefined; a[cur].set.afs = undefined; write(a); if (v && !has) { toast("Выберите картинку ниже, в «Картинках Яндекса», — она встанет на это место."); } rerender(); };
+    $s("#sxAcc").onchange = e => { const v = e.target.value; const a = slides(); const has = new RegExp(Media.RE.source).test(a[cur].body); a[cur].set.acc = v || undefined; a[cur].set.afs = undefined; write(a); if (v && !has) { toast("Выберите картинку ниже, в разделе «Изображения к этому слайду», — она встанет на это место."); } rerender(); };
     const ov = $s("#sxOv"); if (ov) ov.onchange = e => set({ ov: e.target.value });
     const ovi = $s("#sxOvi"); if (ovi) ovi.onchange = e => set({ ovi: +e.target.value });
     sheet.querySelectorAll("[data-ha]").forEach(b => b.onclick = () => { const k = slides()[cur].set.ha === b.dataset.ha ? undefined : b.dataset.ha; set({ ha: k }, { all: $s("#sxHaAll")?.checked }); });
@@ -1279,7 +1280,7 @@ const SlideEditor = (() => {
       <p class="small" id="pmMsg"></p></div></div>`);
     m.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => { closeModal(); const a = slides(); let body = a[cur].body; const k = idx; let n = -1, picked = "";
       body = body.replace(Media.RE, mm => (++n === k ? (picked = mm, "") : mm)); a[cur].body = b.dataset.acc ? `${picked}\n\n${body.trim()}`.trim() : `${body.trim()}\n\n${picked}`.trim(); a[cur].set.acc = b.dataset.acc || undefined; a[cur].set.afs = undefined; write(a); rerender(); });
-    const replaceWith = async (blob, r) => { const id = "img-" + uid(); await Store.put("images", id, blob); patchImage(idx, () => ({ q: m.querySelector("#pmQ").value.trim() }), `idb:${id}`, r?.title); closeModal(); toast("Картинка заменена."); };
+    const replaceWith = async (blob, r) => { const id = "img-" + uid(); await Store.put("images", id, blob); patchImage(idx, old => r ? Media.imageOptions(r, m.querySelector("#pmQ").value.trim()) : old, `idb:${id}`, r?.cap || r?.title); closeModal(); toast("Картинка заменена."); };
     const runQ = () => suggest(m.querySelector("#pmQ").value.trim(), m.querySelector("#pmSugg"), m.querySelector("#pmMsg"), async (blob, r) => replaceWith(blob, r));
     m.querySelector("#pmGo").onclick = runQ; m.querySelector("#pmQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); runQ(); } }); runQ();
     m.querySelector("#pmCut").onclick = async () => {
@@ -1298,71 +1299,56 @@ const SlideEditor = (() => {
       if (!b) { toast("Не получилось взять картинку."); return; }
       closeModal(); photoSticker(b, fig.dataset.cap || "");
     };
-    m.querySelector("#pmEdit").onclick = () => { closeModal(); Media.openPicker(fig, res => { const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, (mm, cap, src, opt) => { if (++k !== idx) return mm; const old = Media.parseOpts(opt); const o = { q: res.q, ...(old.px ? { px: old.px, py: old.py, pw: old.pw } : {}) }; if (res.z && +res.z !== 1) { o.z = (+res.z).toFixed(2); o.x = res.x; o.y = res.y; } return Media.mdImage(res.cap, res.src, o); }); write(a); rerender(); }); };
+    m.querySelector("#pmEdit").onclick = () => { closeModal(); Media.openPicker(fig, res => { const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, (mm, cap, src, opt) => { if (++k !== idx) return mm; const old = Media.parseOpts(opt); const o = { q: res.q, from: res.from, source: res.source, credit: res.credit, ...(old.px ? { px: old.px, py: old.py, pw: old.pw } : {}) }; if (res.z && +res.z !== 1) { o.z = (+res.z).toFixed(2); o.x = res.x; o.y = res.y; } return Media.mdImage(res.cap, res.src, o); }); write(a); rerender(); }); };
     m.querySelector("#pmBg").onclick = () => { const src = fig.dataset.src; closeModal(); if (!src || src.startsWith("search:")) { toast("Сначала выберите картинку."); return; } const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, mm => ++k === idx ? "" : mm).trim(); a[cur].set.bgimg = src; write(a); rerender(); };
     const rs = m.querySelector("#pmReset"); if (rs) rs.onclick = () => { closeModal(); patchImage(idx, o => { const { px, py, pw, ...rest } = o; return rest; }); };
     m.querySelector("#pmDel").onclick = () => { closeModal(); const a = slides(); let k = -1; a[cur].body = a[cur].body.replace(Media.RE, mm => ++k === idx ? "" : mm).replace(/\n{3,}/g, "\n\n").trim(); if (isAcc) a[cur].set.acc = undefined; a[cur].set.afs = undefined; write(a); rerender(); };
   }
-  /* Запрос для картинок: заголовок слайда без значков + тема урока */
-  function suggestQuery(sl) {
-    const t = String(sl.title || "").replace(/[^\p{L}\p{N}\s«»"().,-]/gu, "").replace(/\(продолжение.*\)/, "").trim();
-    const topic = String(L().params?.topic || L().title || "").replace(/[«»]/g, "");
-    const generic = /^(цель урока|мотивация|рефлексия|домашнее задание|актуализация знаний|закрепление|повторение|план работы|в чём затруднение\??|самостоятельная работа|проверка по эталону|итог|задача урока)$/i.test(t);
-    return (generic || !t ? topic : `${t} ${topic.split(/[.\s]/).filter(w => w.length > 3).slice(-2).join(" ")}`).replace(/\s+/g, " ").trim().slice(0, 120);
+  function suggestQuery(sl, params = L()?.params || {}) {
+    const title = String(sl.title || "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s*\(продолжение.*\)/i, "").trim();
+    const topic = String(params.topic || L()?.title || "").trim();
+    const saved = slideImages(sl.body).map(m => Media.parseOpts(m[3]).q).find(Boolean);
+    if (saved) return saved;
+    if (!title || Media.textSlide(title)) return topic;
+    const plan = window.VisualPlan?.planForSlide?.({ ...params, topic, slide: { title, body: sl.body } });
+    const exact = plan?.extra_sources?.ru_wiki_title || plan?.extra_sources?.en_wiki_query;
+    return (exact || title).slice(0, 120);
   }
   const suggCache = new Map();
   async function suggest(q, box, note, onPick) {
     if (!box || !q) return;
-    box.innerHTML = `<p class="small">Ищу в Яндекс Картинках…</p>`;
+    box.dataset.query = q;
+    box.innerHTML = `<p class="small">Ищу в открытых источниках…</p>`;
     let res = suggCache.get(q);
-    if (!res) { res = await Media.search(q, 12); suggCache.set(q, res); }
+    if (!res) { res = await Media.search(q, 12); if (res.length) suggCache.set(q, res); }
+    if (box.dataset.query !== q) return;
     if (!document.body.contains(box)) return;
-    const ya = res.filter(r => r.src === "Яндекс");
-    if (note) note.textContent = ya.length ? "Картинки из Яндекс Картинок. Щёлкните по картинке, чтобы вставить её на слайд; потом её можно обрезать, заменить или сделать фоном." : `${/YANDEX_SEARCH|no_key|не настроен/.test(Media.yandexState || "") ? (window.Access?.isDev?.() ? "Яндекс Картинки не подключены: в Яндекс-функции нет ключа поиска (переменные YANDEX_SEARCH_KEY и YANDEX_SEARCH_FOLDER — см. «НАСТРОЙКА_ПО_ШАГАМ»)." : "Яндекс Картинки пока не подключены.") : `Поиск Яндекса сейчас недоступен (${Media.yandexState || "нет ответа"}).`} Показаны картинки Википедии и Викисклада. Можно открыть Яндекс Картинки, скопировать картинку и нажать Ctrl+V на слайде.`;
+    if (note) note.textContent = "Выберите иллюстрацию из базы сайта, Википедии, Викисклада или Яндекс Картинок.";
     box.innerHTML = res.length ? res.slice(0, 12).map((r, i) => `<button class="sx-sg" data-k="${i}" title="${esc(r.cap || r.title || "")} · ${esc(r.src)}">${r.cap ? `<span class="pk-cap">с подписью</span>` : ""}<img src="${esc(r.thumb)}" alt="${esc(r.title || "")}" loading="lazy" referrerpolicy="no-referrer"></button>`).join("") : `<p class="small">Ничего не нашлось — измените запрос.</p>`;
     box.querySelectorAll(".sx-sg").forEach(b => b.onclick = async () => {
+      const lesson = L(), index = cur, before = lesson?.docs.slides;
       const r = res[+b.dataset.k]; b.disabled = true; b.classList.add("busy");
       const blob = await Media.toBlob(r.url);
+      if (L() !== lesson || cur !== index || lesson?.docs.slides !== before) return;
       if (blob && onPick) { await onPick(blob, r); return; }
-      if (blob) { await insertBlob(blob, r.cap || r.title); }
-      else { await insertBlob(null, r.cap || r.title, r.url); toast("Картинка вставлена ссылкой: сохранить её копию не удалось, в PowerPoint она может не попасть."); }
+      if (onPick) { if (note) note.textContent = "Не удалось загрузить изображение. Выберите другое."; b.disabled = false; b.classList.remove("busy"); return; }
+      if (blob) { await insertBlob(blob, r.cap || r.title, "", Media.imageOptions(r, q)); }
+      else { await insertBlob(null, r.cap || r.title, r.url, Media.imageOptions(r, q)); toast("Картинка вставлена ссылкой: сохранить её копию не удалось, в PowerPoint она может не попасть."); }
     });
   }
-  /* Создать изображение ИИ: пожелания учителя + тема слайда; картинка встаёт на слайд так же, как найденная в Яндексе */
-  function aiPicture() {
-    if (window.Access && (!Access.imagesAllowed() || Access.imageLeft() <= 0)) { Access.open("Картинки ИИ входят в тариф «С ИИ» (6 листов в месяц)."); return; }
-    if (!window.ImageGen || !ImageGen.configured()) { toast("Ключ для картинок ещё не подключён.", 6000); return; }
-    const lesson = L(), index = cur, before = lesson.docs.slides, sl = slides()[index], title = String(sl.title || "").replace(/[*_`]/g, "");
-    const m = openModal(`<div class="dialog narrow"><div class="dlg-h"><h2>🎨 Изображение для слайда</h2><button class="btn ghost x" data-close aria-label="Закрыть">×</button></div><div class="dlg-b"><p class="small">Нейросеть нарисует иллюстрацию к слайду «${esc(title)}». Текст на картинку не попадает. Реальные картинки из поиска остаются, как были.</p><label class="small"><b>Пожелания (необязательно)</b></label><textarea id="aiWish" rows="3" style="width:100%" placeholder="Например: зима, ночной город, без людей; тёплые цвета; в стиле акварели"></textarea><div id="aiOut" class="small" style="margin:8px 0;min-height:22px"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm flame" id="aiGo">Создать и вставить</button><button class="btn plain sm" data-close>Закрыть</button></div></div></div>`);
-    const go = m.querySelector("#aiGo"), out = m.querySelector("#aiOut");
-    go.onclick = async () => {
-      go.disabled = true; out.textContent = "Рисую… до минуты";
-      try {
-        const wish = m.querySelector("#aiWish").value.trim().slice(0, 300);
-        const im = await ImageGen.image(deckImagePrompt(lesson.params, sl, wish), { aspect: "16:9", maxW: 1280 });
-        const response = await fetch(im.url);
-        if (!response.ok) throw new Error("Не удалось загрузить изображение.");
-        const blob = await response.blob();
-        if (L() !== lesson || cur !== index || lesson.docs.slides !== before) throw new Error("Слайд изменился. Откройте создание изображения для нужного слайда ещё раз.");
-        await insertBlob(blob, title, "", true);
-        if (!im.free) window.Access?.countImage(1);
-        closeModal(); toast(im.free ? "Картинка вставлена. Использован запасной генератор, лимит не списан." : "Картинка вставлена.", 7000);
-      } catch (e) { out.textContent = "❌ " + (e.message || e); go.disabled = false; }
-    };
-  }
   /* Щелчок по картинке Яндекса: как в Gamma — если у слайда уже есть картинка-акцент, она заменяется; если нет — встаёт акцентом справа (или по шаблону) */
-  async function insertBlob(blob, cap, url, autoFull = false) {
+  async function insertBlob(blob, cap, url, options = {}) {
     const lesson = L(), index = cur, before = lesson.docs.slides;
     let src = url || ""; if (blob) { const id = "img-" + uid(); await Store.put("images", id, blob); src = `idb:${id}`; }
     if (L() !== lesson || cur !== index || lesson.docs.slides !== before) return;
     const a = slides(), sl = a[cur], c = String(cap || sl.title).replace(/[\[\]()]/g, "").slice(0, 80);
     const lay = autoLayout(sl, cur);
     const hasAcc = sl.set.acc && new RegExp(Media.RE.source).test(sl.body);
-    if (hasAcc) { let k = -1; sl.body = sl.body.replace(Media.RE, (m, cp, src0, opt) => ++k === 0 ? Media.mdImage(c, src, { q: Media.parseOpts(opt).q }) : m); toast("Картинка заменена. Щёлкните по ней, чтобы обрезать, убрать фон или переставить."); }
-    else if (["gallery", "image"].includes(lay) || sl.set.free) { sl.body = (sl.body + `\n\n![${c}](${src})`).trim(); toast("Картинка вставлена."); }
-    else { sl.body = `![${c}](${src})\n\n${sl.body}`.trim(); sl.set.acc = sl.set.acc || (lay === "title" ? "right" : sl.set.vb ? "top" : "right"); toast("Картинка вставлена справа. Положение можно поменять: «Картинка» на панели или щелчок по картинке."); }
+    if (hasAcc) { let k = -1; sl.body = sl.body.replace(Media.RE, (m, cp, src0, opt) => ++k === 0 ? Media.mdImage(c, src, { q: Media.parseOpts(opt).q, ...options }) : m); toast("Картинка заменена. Щёлкните по ней, чтобы обрезать, убрать фон или переставить."); }
+    else if (["gallery", "image"].includes(lay) || sl.set.free) { sl.body = (sl.body + "\n\n" + Media.mdImage(c, src, options)).trim(); toast("Картинка вставлена."); }
+    else { sl.body = [Media.mdImage(c, src, options), sl.body].filter(Boolean).join("\n\n"); sl.set.acc = sl.set.acc || (lay === "title" ? "right" : sl.set.vb ? "top" : "right"); toast("Картинка вставлена справа. Положение можно поменять: «Картинка» на панели или щелчок по картинке."); }
     sl.set.afs = undefined;
-    write(autoFull ? splitSlides(autoFullFrame(joinSlides(lesson.docs.slides, a.map(build)), lesson.params)).map(parse) : a);
+    write(a);
     rerender();
   }
   function pickImage(onPick) {
@@ -1940,7 +1926,11 @@ ${Array.from({ length: 10 }, (_, i) => `.deck-s.on .sx-body>*:nth-child(${i + 1}
       s.addText("Учу по ФРП", { x: 0.55, y: 7.14, w: 5.2, h: 0.22, margin: 0, fontFace: look.bf, fontSize: 8, color: "8A857E" });
       s.addText(String(i + 1), { x: 12.35, y: 7.14, w: 0.45, h: 0.22, margin: 0, align: "right", fontFace: look.bf, fontSize: 8, color: "8A857E" });
     }
-    if (sl.notes || sl.set.video?.u) s.addNotes([sl.notes, sl.set.video?.u ? `Видео: ${window.VideoKit ? VideoKit.watchUrl(sl.set.video) : sl.set.video.u} ${window.VideoKit ? VideoKit.span(sl.set.video) : ""}` : ""].filter(Boolean).join("\n"));
+    const imageCredits = slideImages(sl.body).map(m => {
+      const { credit, source } = Media.parseOpts(m[3]);
+      return [credit, source].filter(Boolean).join(" · ");
+    }).filter(Boolean);
+    if (sl.notes || sl.set.video?.u || imageCredits.length) s.addNotes([sl.notes, ...imageCredits, sl.set.video?.u ? `Видео: ${window.VideoKit ? VideoKit.watchUrl(sl.set.video) : sl.set.video.u} ${window.VideoKit ? VideoKit.span(sl.set.video) : ""}` : ""].filter(Boolean).join("\n"));
     return look;
   }
   /* ---------- авто-разбиение перегруженных слайдов для PPTX ---------- */
@@ -2117,37 +2107,12 @@ ${Array.from({ length: 10 }, (_, i) => `.deck-s.on .sx-body>*:nth-child(${i + 1}
   const slideHasTools = sl => hasWidget(sl.set) || sl.set.appendix ||
     ["quiz", "choice", "check", "selfcheck", "score", "board", "flip", "video", "qr"].includes(sl.set.kind || sl.set.layout) ||
     /^(?:\[!(?:answer|hint)\]|.*(?:QR[- ]код|Проверка знаний: тест))/im.test(sl.body);
-  /* Картинка под шаблон: если слайд правила/сравнения/проверки/задания остался
-     без иллюстрации — ставим поисковую заготовку, её заполнит Media.autoFill. */
-  function seedTemplateImages(md, p = {}) {
-    let n = 0;
-    const parts = splitSlides(String(md || "")).map((raw, i) => {
-      if (n >= 4 || i === 0) return raw;
-      const sl = parse(raw); if (resolvedImage(sl.set.bgimg) || slideHasTools(sl) || slideImages(sl.body).length) return raw;
-      const tt = String(sl.title || "").toLowerCase();
-      const byTitle = /проверь себя|проверочн|проверка|итог|рефлекс/.test(tt) ? "check"
-        : /правило|алгоритм|порядок|шаг|план|инструкц/.test(tt) ? "rule"
-        : /сравн|отличи|сходств|сопостав/.test(tt) ? "compare"
-        : /задани|упражн|практик|трениров/.test(tt) ? "task" : "";
-      const lay = byTitle || autoLayout(sl, i);
-      if (!["rule", "compare", "check", "task"].includes(lay)) return raw;
-      const title = String(sl.title || "").replace(/[#*_`]/g, " ").replace(/\s+/g, " ").trim();
-      const generic = /^(проверь себя|проверка|сравнение|сопоставление|задание|упражнение|практика|правило|алгоритм|итог|рефлексия)\b/i.test(title);
-      const q = generic ? [String(p.topic || "").trim(), title].filter(Boolean).join(" ") : (title || String(p.topic || "").trim());
-      if (!q) return raw;
-      n++;
-      sl.body = `${sl.body}\n\n${Media.mdImage("Иллюстрация: " + q, "search:" + encodeURIComponent(q), {})}`.trim();
-      return build(sl);
-    });
-    return n ? joinSlides(md, parts) : md;
-  }
   const subjectImageTarget = { bio: 5, geo: 3, chem: 3, phys: 3, hist: 3, mhk: 3, izo: 2, mus: 2 };
   const imageLabel = caption => String(caption || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const imageKey = (src, caption, from) => [src, ...(from && caption && !/^иллюстрация:/i.test(caption) ? ["caption:" + imageLabel(caption)] : [])];
   async function fillImages(md, p = {}, onProgress) {
-    const target = subjectImageTarget[p.subject] || 0;
-    const seeded = target ? md : seedTemplateImages(md, p);
-    const filled = await Media.autoFill(seeded, onProgress, p).catch(() => seeded);
+    const target = p.images === "key" ? 2 : (subjectImageTarget[p.subject] || 3);
+    const filled = await Media.autoFill(md, onProgress);
     const parts = splitSlides(filled), arr = parts.map(parse), used = new Set();
     let have = 0, changed = false;
     arr.forEach((sl, i) => {
@@ -2164,47 +2129,39 @@ ${Array.from({ length: 10 }, (_, i) => `.deck-s.on .sx-body>*:nth-child(${i + 1}
       for (const sticker of sl.set.stk || []) if (resolvedImage(sticker.img)) claim([sticker.img]);
       sl.body = sl.body.replace(new RegExp(Media.RE.source, "g"), (raw, cap, src, opts) => {
         if (!resolvedImage(src)) return raw;
-        const from = Media.parseOpts(opts).from, keys = imageKey(src, cap, from);
+        const { from, source } = Media.parseOpts(opts), keys = imageKey(source || src, cap, from);
         if (from && !sl.set.cmp && keys.some(k => used.has(k) && !onSlide.has(k))) { changed = true; return ""; }
         claim(keys);
         return raw;
       }).trim();
       if (illustrated) have++;
-      if (sl.body !== originalBody) parts[i] = build(sl);
+      if (sl.body !== originalBody || sl.cleanedImages) {
+        if (!slideImages(sl.body).length) delete sl.set.acc;
+        parts[i] = build(sl);
+        changed = true;
+      }
     });
     if (have < target) {
-      const generic = /^(?:проверь|провер(?:ка|яем)|итог|рефлекс|домашн|цель|план (?:урока|изучения)|условные обозначения|ответ|вопрос урока|актуализац|запомни|итак|что (?:мы |вы )?(?:узна|замет|понял)|тема(?: урока)?$|урок\s*\d|закрепление$|работа с источником$)/i;
-      const localImages = (window.Deck?.lessonImages?.(p) || []).map(im => ({ ...im, url: im.img, artist: im.author, cap: im.caption, local: true }));
+      const generic = /^(?:с чего начнём|композиция|конфликт|система персонажей|проверь|провер(?:ка|яем)|итог|рефлекс|домашн|цель|план (?:урока|изучения)|условные обозначения|ответ|вопрос урока|актуализац|запомни|итак|что (?:мы |вы )?(?:узна|замет|понял)|тема(?: урока)?$|урок\s*\d|закрепление$|работа с источником$)/i;
+      const localImages = (window.Deck?.lessonImages?.(p) || []).map(im => ({ ...im, url: im.img, artist: im.author, cap: im.caption, local: true, src: "База сайта" }));
       let tried = 0;
       for (const [i, sl] of arr.entries()) {
         if (have >= target || tried >= target + 3) break;
         const title = sl.title.replace(/[#*_`]/g, "").replace(/^(?:практика|сравнение|правило|схема-опора)\s*[:.—–-]\s*/i, "").trim();
-        if (!i || !title || generic.test(title) || slideHasTools(sl) || sl.set.free ||
-            ["title", "section", "image", "gallery", "check"].includes(autoLayout(sl, i)) ||
+        if (!title || Media.textSlide(title) || generic.test(title) || slideHasTools(sl) || sl.set.free ||
+            ["section", "image", "gallery", "check"].includes(autoLayout(sl, i)) ||
             slideImages(sl.body).some(m => resolvedImage(m[2])) || resolvedImage(sl.set.bgimg)) continue;
-        const terms = [...new Set(title.match(/[\p{L}\p{N}-]{3,}/gu) || [])].filter(w =>
-          !/^(?:схем[аыуе]|сравнени[ея]|роль|строени[ея]|особенност\w*|поняти[ея]|функци[ия]|правил[оа]|различи[ея]|класс|новый|материал|\d+)$/iu.test(w)).slice(0, 4);
+        const query = suggestQuery(sl, p);
+        const terms = query.match(/[\p{L}\p{N}][\p{L}\p{N}-]{2,}/gu) || [];
         if (!terms.length) continue;
-        const query = title.slice(0, 100);
-        const intent = p.subject === "mhk" ? "art" : Media.artIntent(query);
-        const fresh = hits => hits.filter(im => !imageKey(im.url, im.cap || im.title, true).some(k => used.has(k)));
-        const needs = terms.length >= 2 ? terms : [...terms, ...String(p.topic || "").split(/\s+/).filter(w => w.length >= 5 && w.toLowerCase() !== terms[0].toLowerCase()).slice(0, 1)];
+        const needs = terms.filter(word => !/^(?:строени[ея]|схема|особенност\w*|роль|функци[ия]|портрет|иллюстрация|картина|painting|[0-9]+)$/iu.test(word));
+        if (!needs.length || needs.length > 6) continue;
         tried++;
-        const own = Media.pickBest(query, fresh(localImages), needs);
-        const found = own || Media.pickBest(query, fresh(await Media.commons(query, 8, { intent })), needs, intent);
-        if (!found) continue;
-        let src = found.url;
-        if (!own) {
-          const blob = await Media.toBlob(src);
-          if (!blob) continue;
-          const id = "img-" + uid();
-          try { await Store.put("images", id, blob); } catch { continue; }
-          src = "idb:" + id;
-        }
-        const cap = found.cap || found.title;
-        imageKey(found.url, cap, true).concat(src).forEach(k => used.add(k));
-        const body = sl.body.replace(new RegExp(Media.RE.source, "g"), (raw, _cap, url) => resolvedImage(url) ? raw : "").trim();
-        sl.body = [Media.mdImage(cap, src, { q: query, from: own?.license || "Викисклад" }), body].filter(Boolean).join("\n\n");
+        const result = await Media.findIllustration(query, { used, local: localImages, must: needs });
+        if (!result) continue;
+        const { hit, src } = result, cap = hit.cap || hit.title;
+        imageKey(Media.imageIdentity(hit), cap, true).concat(src).forEach(k => used.add(k));
+        sl.body = [Media.mdImage(cap, src, Media.imageOptions(hit, query)), sl.body].filter(Boolean).join("\n\n");
         sl.set = { ...sl.set, acc: sl.set.acc || (have % 2 ? "left" : "right"), afs: undefined };
         parts[i] = build(sl); have++; changed = true;
       }
@@ -2233,7 +2190,7 @@ ${Array.from({ length: 10 }, (_, i) => `.deck-s.on .sx-body>*:nth-child(${i + 1}
         toast("Презентация изменилась во время поиска. Запустите подбор ещё раз.", 5000);
         return;
       }
-      const out = autoFullFrame(filled, Ls.params || {});
+      const out = filled;
       if (out === before) { toast("Новых подходящих изображений не найдено.", 6000); return; }
       Ls.slidesFitted = false;
       write(splitSlides(out).map(parse)); rerender();

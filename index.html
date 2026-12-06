@@ -600,7 +600,7 @@ figure.pic:hover img,figure.pic:hover .pic-empty{outline:3px solid var(--sun);ou
    mail — куда приходят материалы от учителей (через бесплатный сервис форм FormSubmit). */
 window.UCHU_SITE = {
   /* Картинки ИИ в рабочих листах и презентациях: false — в конструкторе и редакторе их не видно, сама сборка и подключение ключей остаются. Включить — true. */
-  imageGenUi: true,
+  imageGenUi: false,
   yandexFunction: "https://functions.yandexcloud.net/d4ek0q8grbhn7q5muf24",
   pollinationsAppKey: "",
   mail: { to: "pedagogruslit@gmail.com", subject: "Методические наработки для сайта" },
@@ -686,14 +686,8 @@ window.UCHU_SITE = {
             <label class="check"><input type="checkbox" value="lesson" checked> Конспект</label>
             <label class="check" id="chkTech" title="Технологическая карта по ФРП — для проверки оформления и сдачи"><input type="checkbox" value="conspect"> Техкарта <span class="pro-lock" hidden>🔒</span></label>
             <label class="check"><input type="checkbox" value="slides" checked> Презентация</label>
-            <details class="xstyle sub" id="deckStyle" hidden><summary>🖼 Картинки ИИ</summary>
-              <label class="check" id="deckAiLbl" title="Красивые картинки от нейросети; реальные изображения тоже используются"><input type="checkbox" id="deckAiChk" checked> сгенерировать картинки <span class="small" id="deckAiNote"></span></label>
-              <span hidden><input type="radio" name="deckPics" value="real" checked><input type="radio" name="deckPics" value="ai"></span></details>
             <label class="check" id="chkQuiz" title="Можно выбрать только тест — без конспекта, техкарты и презентации. Нейросеть составит вопросы, ссылка и QR появятся сразу; результаты — в кабинете"><input type="checkbox" id="xQuiz"> 📱 Интерактивный тест</label>
             <label class="check"><input type="checkbox" value="worksheet" checked> Рабочий лист</label>
-            <details class="xstyle sub" id="wsStyle" hidden><summary>🖼 Картинки ИИ</summary>
-              <label class="check" id="wsAiLbl" title="Нейросеть рисует иллюстрации и портреты. В Word они вставляются отдельными рисунками, лист остаётся редактируемым"><input type="checkbox" id="wsAiChk"> сгенерировать картинки, оформление <span class="small" id="wsAiNote"></span></label>
-              <span hidden><input type="radio" name="wsPics" value="plain" checked><input type="radio" name="wsPics" value="ai"></span></details>
             <details class="check xopt" id="optCtrl"><summary>🧪 Контроль <span class="xv" id="ctrlVal"></span><span class="pro-lock xlock" hidden>🔒</span></summary>
               <div class="xpop"><select id="xCtrl" aria-label="Вид контроля"><option value="">выберите вид…</option><option value="self">Самостоятельная работа</option><option value="check">Проверочная работа</option><option value="test">Контрольная работа</option></select>
               <label class="check"><input type="checkbox" id="xVar"> 2 варианта</label><label class="check"><input type="checkbox" id="xKeys" checked> Ключи и критерии</label></div></details>
@@ -765,7 +759,6 @@ window.UCHU_SITE = {
           <div class="sheetwrap" id="sheetwrap"><div class="sheet" id="sheet"></div></div>
         </div>
       </div>
-      <button id="btnDeco" hidden style="display:none"></button>
       <details class="ws-more" id="wsMoreBox" hidden><summary>📄 Дополнительные рабочие листы</summary>
         <p class="small">Каждый дополнительный лист — новые задания по теме и расходует месячный лимит.</p>
         <button class="btn sm" id="btnMore" title="Составить новые задания по теме">➕ Добавить лист</button></details>
@@ -1118,7 +1111,7 @@ window.UCHU_SITE = {
 <script src="js/publish.js"></script>
 <script src="js/sync.js"></script>
 <script src="js/worksearch.js"></script>
-<script src="js/imagegen.js"></script><script src="js/plans-loader.js"></script><script src="js/kits-loader.js"></script><script src="js/frpkit.js"></script>
+<script src="js/plans-loader.js"></script><script src="js/kits-loader.js"></script><script src="js/frpkit.js"></script>
 <script src="js/subjects.js"></script>
 <script src="js/usage.js"></script>
 <script src="js/ai.js"></script><script src="js/blobs.js"></script>
