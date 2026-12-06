@@ -538,7 +538,7 @@ function pickTopic(it) {
 function updateType() {
   const topic = $("#topic").value.trim();
   let PL = null; try { PL = window.Subjects?.plugin(state.subject); } catch (ePL) { PL = null; }
-  try { state.type = (PL || Engine).detectType({ subject: state.subject, topic: topic || "—", lessonNo: state.lessonNo, grade: state.grade }); }
+  try { state.type = Subjects.lessonType({ subject: state.subject, topic: topic || "—", lessonNo: state.lessonNo, grade: state.grade, duration: state.duration }); }
   catch (e) { try { state.type = Engine.detectType({ subject: state.subject, topic: topic || "—", lessonNo: state.lessonNo, grade: state.grade }); } catch (e2) { state.type = { name: "Комбинированный урок", stages: [], mins: [] }; } }
   const t = state.type;
   $("#typeBox").innerHTML = topic ? `<div class="type-name"><span class="lbl">Тип урока — определён автоматически</span><b>${esc(t.name)}</b></div><details><summary>Этапы урока</summary><p class="hint">${esc(t.stages.join(" → "))}</p></details>`
@@ -782,12 +782,13 @@ function previousTopicFor(p) {
   return "";
 }
 function lessonTopicRules(p, { slides = false, review = true } = {}) {
-  const prev = review ? previousTopicFor(p) : "";
+  const opening = window.Subjects?.opening?.(p);
+  const prev = review && !opening ? previousTopicFor(p) : "";
   return `## Тема урока — жёсткая рамка (обязательно)
 Единственная тема урока — «${p.topic}». Каждое задание, пример, формула, событие и цитата должны работать на цель этой темы. Опирайся на программу выбранного класса.
-${review ? `
+${opening || (review ? `
 ## Повторение предыдущего урока${slides ? "" : " (2–3 минуты, обязательно)"}
-${prev ? `В начале урока кратко повтори «${prev}».` : "В начале урока восстанови одно нужное опорное знание."} Дай один вопрос или одно небольшое задание${slides ? ". На слайде показывай только это задание." : " (до 3 минут и до 10% урока)."} Затем переходи к новому материалу.` : ""}`;
+${prev ? `В начале урока кратко повтори «${prev}».` : "В начале урока восстанови одно нужное опорное знание."} Дай один вопрос или одно небольшое задание${slides ? ". На слайде показывай только это задание." : " (до 3 минут и до 10% урока)."} Затем переходи к новому материалу.` : "")}`;
 }
 function paramsBlock(p, { slides = false } = {}) {
   const no = Number(p.lessonNo) || (p.lessonNo === "продолжение" ? 2 : 1);
@@ -1040,6 +1041,10 @@ function lessonPrompt(p, doc, text, anchor = "") {
   } else if (no > 1 && p.subject === "ru") {
     text = "Опирайся на уже изученное правило и предложи его применение.\n\n" + text;
   }
+  const scenario = window.Subjects?.method?.(p);
+  const opening = window.Subjects?.opening?.(p);
+  if (scenario) text += "\n\n## Сценарий выбранного типа урока\n" + scenario;
+  if (opening) text += "\n\n## Обязательное начало урока\n" + opening;
   if (doc === "conspect") text += "\n\nФормат техкарты: две таблицы, общая информация и одноколоночное блочно-модульное описание. Помести все задания, объяснения, источники и домашнюю работу в строки второй таблицы. После таблицы ничего не добавляй.";
   text += lessonFormatRules(p, doc) + documentFormatRules(p);
   return window.LessonQuality ? LessonQuality.compose(text, p, doc, anchor) : text;
@@ -1225,6 +1230,9 @@ function scenarioLesson(md, p) {
   return notebookMode(p) ? notebookText(text) : text;
 }
 function promptDesign(p) {
+  if (p.plan?.works || ["movement", "genre", "theory", "compare"].includes(p.type?.id)) {
+    return lessonPrompt(p, "design", subjectMethod(p) + "\nПредложи краткий замысел урока. Для каждого этапа дай действие ученика и проверяемый результат.");
+  }
   if (p.plan?.biography) return lessonPrompt(p, "design", subjectMethod(p) + "\nПредложи короткий замысел урока. Используй эти биографические материалы:\n" +
     (p.plan.authorSources || []).map(src => `${src.title} (${src.url}): ${src.text}`).join("\n").slice(0, 3600));
   const ru = p.subject === "ru";
@@ -1447,6 +1455,9 @@ function densityBlock(p) {
 - Для каждого этапа — конкретный вопрос, задание и полный ответ; не писать «работа с учебником» без переданного текста.
 - Отдели факт от оценки; покажи 2 точки зрения, если тема спорная.`;
   if (subj.startsWith("lit")) {
+    if (p.plan?.works || ["movement", "genre", "theory", "compare"].includes(p.type?.id)) {
+      return "\n" + (window.Subjects?.method?.(p) || "") + "\n" + (window.Variety?.promptBlock?.(p, p.plan) || "");
+    }
     if (window.Variety && (p.plan?.biography || Variety.authorOverview(p))) return "\n" + Variety.biographyPrompt(p);
     const verse = !!(p.plan?.analysis?.verse || /стих|поэм|баллад|лирик|ода|элеги|сонет|песн/i.test(String(p.topic || "")));
     const noText = !p.plan?.text || p.textSkip;
@@ -2335,7 +2346,7 @@ async function textLookup() {
   const topic = $("#topic").value.trim(), seq = ++textSeq;
   const work = (topic.match(/«([^»]+)»/) || [])[1], author = window.Engine?.authorOf ? Engine.authorOf(topic) : "";
   dropStaleTextChoice(textBoxKey());
-  if (state.subject !== "lit" || !window.Variety || Variety.authorOverview({ subject: state.subject, topic }) || topic.length < 4 || (!work && !author)) { box.hidden = true; box.innerHTML = ""; return; }
+  if (state.subject !== "lit" || !window.Variety || Variety.workTitles(topic).length > 1 || ["movement", "genre", "theory"].includes(state.type?.id) || Variety.authorOverview({ subject: state.subject, topic }) || topic.length < 4 || (!work && !author)) { box.hidden = true; box.innerHTML = ""; return; }
   const key = textBoxKey(); dropStaleTextChoice(key); const ch = state.textChoice;
   if (ch && ch.key === key) { paintTextBox(box, ch.mode === "skip" ? "skip" : "text", work, author, key); return; }
   if (pendingPlan && pendingPlan.key === key && validWorkText(pendingPlan.plan?.text)) { paintTextBox(box, "found", work, author, key, pendingPlan.plan); return; }
@@ -2379,6 +2390,21 @@ let pendingPlan = null; // план урока, найденный при про
 const planKey = p => [p.subject, p.grade, p.lessonNo || 1, p.topic].join("|");
 const validWorkText = text => String(text || "").trim().length >= 80 && Base.russianWorkText(text);
 async function checkWorkText(p, type) {
+  const titles = Variety.workTitles(p.topic);
+  if (titles.length > 1) {
+    $("#createHint").textContent = "Ищу каждое произведение отдельно…";
+    const works = await Variety.findWorks(p);
+    $("#createHint").textContent = "";
+    for (const item of works) {
+      if (item.text) continue;
+      const answer = await askWorkText(p, item.title, Engine.authorOf(p.topic) || "");
+      if (!answer) return null;
+      if (answer.text) Object.assign(item, { text: answer.text, source: "материал учителя" });
+    }
+    p.workTexts = works;
+    return true;
+  }
+  if (["movement", "genre", "theory"].includes(type.id)) return true;
   const work = (p.topic.match(/«([^»]+)»/) || [])[1], author = Engine.authorOf(p.topic);
   const remember = plan => {
     p.textOverride = { text: plan.text, source: plan.textSource, url: plan.textUrl, verse: plan.analysis?.verse };
@@ -2563,12 +2589,13 @@ async function findPrevHw(p) {
   return null;
 }
 async function resolvePrevHw(p) {
+  if (window.Subjects && !Subjects.canPoll(p)) return null;
   const own = ($("#prevHw")?.value || "").trim(); if (own) return { text: own, src: "" };
   const f = await findPrevHw(p).catch(() => null); if (f) toast(`Проверка д/з — по ${f.src}.`, 5000);
   return f;
 }
 function addPrevHw(L, p) {
-  if (!p.prevHw || !["ru", "lit"].includes(p.subject) || !window.Subjects) return;
+  if (!p.prevHw || !["ru", "lit"].includes(p.subject) || !window.Subjects?.canPoll?.(p)) return;
   const H = Subjects.hwCheck(p); if (!H.has) return;
   const block = `### Проверка домашнего задания · 3–5 мин\n\n| Проверка домашнего задания |\n|---|\n${H.box.map(l => `| ${l.replace(/\|/g, "∣").replace(/\n/g, "<br>")} |`).join("\n")}\n\n`;
   for (const k of ["lesson", "conspect"]) { const md = L.docs[k]; if (!md || /### Проверка домашнего задания/.test(md)) continue; const i = md.search(/\n#{2,3} /); L.docs[k] = i < 0 ? md + "\n\n" + block : md.slice(0, i + 1) + block + md.slice(i + 1); }
@@ -2880,13 +2907,13 @@ async function runPlugin(L, p, type, gen, formats, useAi, hideTech, PL) {
             if (count(alt) > count(cards)) cards = Deck.preserveTools(alt, originals);
           } catch (e) { console.warn("thin deck", e); }
         }
-        if (useAi && source && !p.plan?.biography) {
+        if (useAi && source && !p.plan?.biography && p.subject !== "hist") {
           try {
             const alt = await aiDeckFromLesson(source, p, state.gen.ctl.signal);
             if (alt && count(alt) >= 4) cards = Deck.preserveTools(alt, cards);
           } catch (e) { if (e?.code === "cancelled" || lessonProviderDown(e) || lessonAccessFailed(e)) throw e; console.warn("ai deck", e); }
         }
-        if (useAi && p.wishes && Deck.aiWishes && !p.plan?.biography) {
+        if (useAi && p.wishes && Deck.aiWishes && !p.plan?.biography && p.subject !== "hist") {
           const refined = await Deck.aiWishes(cards, p, state.gen.ctl.signal).catch(() => cards);
           cards = Deck.preserveTools(refined, cards);
         }
@@ -2941,7 +2968,8 @@ async function resumeJob() {
     return;
   }
   J.formats.forEach(f => (L.status[f] = L.docs[f] ? "ok" : "wait"));
-  const type = Engine.detectType({ subject: J.p.subject, topic: J.p.topic, lessonNo: J.p.lessonNo, grade: J.p.grade });
+  if (window.Kits) await Kits.ensure(J.p.subject);
+  const type = Subjects.lessonType(J.p);
   const p = { ...J.p, type, notes: rec.notes || J.notes || null };
   if (p.notes?.prompt) p.wishes = p.notes.prompt;
   J.at = Date.now(); saveJob(J);
@@ -2965,7 +2993,7 @@ async function buildWithAi(L, p, type, formats) {
     state.gen = { lessonId: L.id, doc: shown(f), pct: carry, fake: shown(f) !== f || carry > 0, ctl: new AbortController() };
     // остаёмся на том листе, где учитель (обычно — первый готовый конспект); вкладки сами показывают, что готово
     if (state.lesson?.id === L.id) { if (f === formats[0]) state.active = shown(f); renderLesson(); }
-    if (EXTRA_DOCS.includes(f)) { L.docs[f] = buildDocNoAi(f, L, p, type); L.status[f] = "ok"; state.gen = null; await saveLesson(L); if (state.lesson?.id === L.id) renderLesson(); continue; }
+    if (EXTRA_DOCS.includes(f) || (f === "worksheet" && p.plan?.works)) { L.docs[f] = buildDocNoAi(f, L, p, type); L.status[f] = "ok"; state.gen = null; await saveLesson(L); if (state.lesson?.id === L.id) renderLesson(); continue; }
     if (f === "lesson") { L.docs.lesson = withTaskBlocks(LessonNotes.build(techOf(L, p, type), p), p); if (/Этапы урока не найдены/.test(L.docs.lesson)) { try { L.docs.lesson = withTaskBlocks(LessonNotes.build(injectResults(Engine.conspect(p, type, state.materials), p, type, "conspect"), p), p); } catch (e2) { console.warn("lesson fallback", e2); } } L.docs.lesson = scenarioLesson(L.docs.lesson, p); L.status.lesson = "ok"; state.gen = null; await saveLesson(L); if (state.lesson?.id === L.id) renderLesson(); continue; }
     if (f === "slides" && window.Deck) {
       // v5.4: презентация «как в Gamma» — план по конспекту; нейросеть только сжимает формулировки, дословные блоки не трогает
@@ -3097,6 +3125,7 @@ function buildDocNoAi(f, L, p, type) {
 }
 /* v5.4: для презентации «как в Gamma» запоминаем дословные тексты: упражнения целиком и стихотворение по строфам */
 function rememberVerbatim(L, p) {
+  if (p.plan?.works) L.planFull = { works: p.plan.works };
   if (p.plan?.biography) L.planFull = { biography: true, authorSources: p.plan.authorSources || [] };
   if (p.exFull?.length) L.exFull = p.exFull;
   const A = p.plan?.analysis;
@@ -3212,7 +3241,7 @@ async function preparePlan(L, p, type) {
   if (p.plan === undefined) {
     const candidate = pendingPlan?.key === planKey(p) ? pendingPlan.plan : null;
     const chosenText = p.textOverride?.text || p.notes?.text;
-    const pre = candidate && !p.textSkip && (!chosenText || (chosenText === candidate.text && !p.textOverride?.fragments?.length)) ? candidate : null;
+    const pre = candidate && !p.workTexts && !p.textSkip && (!chosenText || (chosenText === candidate.text && !p.textOverride?.fragments?.length)) ? candidate : null;
     pendingPlan = null;
     try { p.plan = pre || await Variety.prepare(p, type); }
     catch (e) { console.warn("Variety.prepare", e); p.plan = null; }
