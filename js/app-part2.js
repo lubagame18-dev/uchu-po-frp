@@ -3500,6 +3500,7 @@ function openLesson(L, doc, push = true) {
   if (window.SlideEditor && state.lesson?.id !== L.id) SlideEditor.reset();
   // старые уроки и образцы: конспект для печати собирается из их техкарты
   if (!L.docs.lesson && L.docs.conspect && window.LessonNotes && state.gen?.lessonId !== L.id) { try { L.docs.lesson = LessonNotes.build(L.docs.conspect, { ...L.params, plan: { ...L.plan, ...L.planFull } }); } catch (e) { console.warn(e); } }
+  insertSavedLessonTexts(L);
   state.lesson = L; state.active = doc || Object.keys(DOCS).find(k => L.docs[k] || L.status?.[k]) || "lesson";
   if (state.view !== "builder") go("builder", { push: false });
   if (push) navPush({ view: "builder", lessonId: L.id });
@@ -3680,13 +3681,53 @@ function autoTheme(L, p) {
   if (ad && !L.slideAnim) L.slideAnim = { mode: ad.transition || "soft", cut: false, deco: true, ix: true, step: false };
 }
 /* Текст не найден: попросить помощи — поиск в Яндексе и Викитеке, вставка или файл, пересборка одной кнопкой */
+function savedLessonWorks(L) {
+  return L.planFull?.works || L.params?.workTexts;
+}
+function insertSavedLessonTexts(L) {
+  const works = savedLessonWorks(L);
+  const doc = L.docs?.lesson;
+  if (!doc || !Array.isArray(works) || !works.some(w => String(w.text || "").trim())) return;
+  const plain = value => String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  let md = doc.replace(/^\|[^\n]*Сайт не получил дословный текст \(Викитека недоступна или произведение не найдено\)[^\n]*\n\|[- :|]+\n+/gm, "");
+  const found = plain(md);
+  const standalone = [];
+  const insertions = new Map();
+  const stages = [...md.matchAll(/^##[ \t]+(?:ЭТАП|БЛОК)\s+\d+[^\n]*$/gim)];
+  for (const work of works) {
+    const text = String(work.text || "").trim();
+    const title = String(work.title || "").replace(/[\r\n]+/g, " ").trim();
+    if (!text || !title) continue;
+    const heading = "### Текст произведения · «" + title + "»";
+    if (md.includes(heading) || (plain(text) && found.includes(plain(text)))) continue;
+    const lines = text.split(/\r?\n/).map(line => line ? "> " + line + "  " : ">").join("\n");
+    const source = /^https?:\/\//i.test(work.url || "")
+      ? `\n\n[Источник](${work.url.replace(/\)/g, "%29").replace(/\s/g, encodeURIComponent)})`
+      : work.source ? "\n\nИсточник — " + work.source : "";
+    const section = `${heading}\n\n${lines}${source}`;
+    const titleKey = plain(title);
+    const stage = titleKey && stages.find(match => plain(match[0]).includes(titleKey));
+    if (stage) {
+      const index = stage.index + stage[0].length;
+      insertions.set(index, [...(insertions.get(index) || []), section]);
+    } else standalone.push(section);
+  }
+  if (standalone.length) {
+    const index = stages.find(match => /анализ|чтение/i.test(match[0]))?.index ?? stages[0]?.index ?? md.length;
+    insertions.set(index, [...(insertions.get(index) || []), "## Произведения для чтения\n\n" + standalone.join("\n\n")]);
+  }
+  for (const [index, sections] of [...insertions].sort((a, b) => b[0] - a[0])) {
+    md = md.slice(0, index).trimEnd() + "\n\n" + sections.join("\n\n") + "\n\n" + md.slice(index).trimStart();
+  }
+  L.docs.lesson = md;
+}
 function lessonWorkStatus(L) {
   const p = L.params || {};
   const topic = p.topic || L.title || "";
   if (p.subject !== "lit" || L.sample || L.planFull?.biography || ["movement", "genre", "theory"].includes(p.type?.id) ||
       window.Variety?.authorOverview?.({ ...p, topic })) return null;
   const titles = window.Variety?.workTitles?.(topic) || [];
-  const stored = L.planFull?.works || p.workTexts;
+  const stored = savedLessonWorks(L);
   if (Array.isArray(stored) || titles.length > 1) {
     const works = titles.length ? titles.map(title => stored?.find(w => w.title === title) || { title, text: "" }) : stored;
     const missing = works.filter(w => !String(w.text || "").trim());
@@ -4082,6 +4123,7 @@ function scrubLesson(L) {
 async function saveLesson(L) {
   if (!L || L.sample) return;
   scrubLesson(L);
+  insertSavedLessonTexts(L);
   const rec = { id: L.id, title: L.title, params: L.params, docs: L.docs, built: L.built, createdAt: L.createdAt, updatedAt: new Date().toISOString(), plan: L.plan || null, verify: L.verify || null, notes: L.notes || null, prompts: L.prompts || null, more: L.more || [], design: L.design || null, slideTheme: L.slideTheme || null, slideThemeAuto: L.slideThemeAuto ?? null, slideFonts: L.slideFonts || null, artDirection: L.artDirection || null, slideAnim: L.slideAnim || null, exFull: L.exFull || null, planFull: L.planFull || null, deckOutline: L.deckOutline || null, pending: L.pending || null, wantAi: L.wantAi || false, web: L.web || null, art: L.art || null, quiz: L.quiz || null, quizAt: L.quizAt || null, lastRefine: L.lastRefine || null };
   if (L.wsAllocated) rec.wsAllocated = true;
   try { await Store.put("lessons", L.id, rec); } catch (e) { toast(e?.code === "quota_exceeded" ? "Память браузера заполнена: удалите старые уроки или материалы." : "Не удалось сохранить урок."); }
@@ -4444,6 +4486,7 @@ async function worksheetPrintDocx(L) {
 }
 const wsPrintSuffix = mode => mode === "two-up" ? " — 2 копии" : "";
 async function docxBlobs(L, d, mode = state.wsPrint) {
+  if (d === "lesson") insertSavedLessonTexts(L);
   if (d === "worksheet") {
     await ensureMarked();
     const { main, appendix } = wsDocuments(L.docs[d]);
@@ -5068,7 +5111,7 @@ async function packZipBlob(L) {
   InfMethod.zip(p, F, type).forEach(f => zip.file(f.n, f.c));
   return zip.generateAsync({ type: "blob", compression: "DEFLATE" });
 }
-async function exportOne(L, d, f) { try { window.Learn2?.learnExport?.({ subject: L.subject, grade: L.grade, kind: d, format: f }); } catch { }
+async function exportOne(L, d, f) { if (d === "lesson") insertSavedLessonTexts(L); try { window.Learn2?.learnExport?.({ subject: L.subject, grade: L.grade, kind: d, format: f }); } catch { }
   // перед выгрузкой презентации — автоподбор шрифта и деление длинных слайдов (если редактор ещё не открывался)
   if (window.SlideEditor && (d === "slides" || d === "all") && L === state.lesson && L.docs.slides && !L.slidesFitted) { L.slidesFitted = true; SlideEditor.fitAll(); }
   if (d === "all") return exportZip(L);
