@@ -296,6 +296,10 @@ p:last-child{margin-bottom:0}
 .pullout-letter .hand{font-size:clamp(21px,2.2vw,29px);color:#33261a;line-height:1.3}
 .letter-head{font:400 17px/1.25 var(--display);letter-spacing:.16em;text-transform:uppercase;color:var(--oxblood);margin-bottom:10px}
 .letter-sign{margin-top:12px;font:400 22px/1.2 var(--hand);color:var(--oxblood);text-align:right}
+.pullout:not(.is-pulled) .pull-handle{display:none!important}
+.pullout.is-pulled .pull-handle{display:block!important}
+.envelope-img{cursor:pointer}
+.envelope-img:focus-visible{outline:3px solid rgba(108,42,35,.55);outline-offset:4px}
 .pull-handle{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);z-index:5;white-space:nowrap;border:1.5px solid rgba(42,32,23,.6);background:rgba(247,238,218,.92);padding:10px 18px;font:400 18px/1.2 var(--display);letter-spacing:.04em;color:var(--ink);box-shadow:1px 2px 0 rgba(42,32,23,.25);touch-action:none}
 .pull-handle::after{content:" ↑";color:var(--oxblood)}
 .pullout.is-pulled .pull-handle{position:relative;left:auto;bottom:auto;transform:none;display:block;margin:14px auto 0;text-align:center}
@@ -1293,14 +1297,14 @@ try{
 
         <div class="pullout reveal" data-pullout="fact">
           <div class="pullout-stage">
-            <img class="envelope-img" src="img/envelope-beige.png" alt="Старый бумажный конверт">
+            <img class="envelope-img" src="img/envelope-beige.png" alt="Старый бумажный конверт" role="button" tabindex="0" aria-controls="factLetter" aria-expanded="false" aria-label="Открыть конверт с трудным фактом">
             <div class="pullout-letter" id="factLetter">
               <p class="letter-head">Трудный факт · 1911</p>
               <p class="hand">14 (27) мая 1911 года Мандельштам крестился в Выборге, чтобы получить право поступить в университет: для евреев действовала процентная норма. Шаг был вынужденным. Уже 10 сентября 1911 года он студент Петербургского университета.</p>
             </div>
             <button class="pull-handle" type="button" aria-expanded="false" aria-controls="factLetter">Потянуть письмо вверх</button>
           </div>
-          <p class="pull-hint">Потяните ярлычок вверх мышью или пальцем. С клавиатуры: Enter.</p>
+          <p class="pull-hint">Нажмите на конверт, чтобы прочитать трудный факт. С клавиатуры: Enter.</p>
         </div>
       </div>
     </div>
@@ -1463,7 +1467,7 @@ try{
       <div class="stack">
         <div class="pullout reveal" data-pullout="letter">
           <div class="pullout-stage">
-            <img class="envelope-img" src="img/envelope-beige-2.png" alt="Старый бумажный конверт без надписи">
+            <img class="envelope-img" src="img/envelope-beige-2.png" alt="Старый бумажный конверт без надписи" role="button" tabindex="0" aria-controls="nadezhdaLetter" aria-expanded="false" aria-label="Достать письмо">
             <div class="pullout-letter" id="nadezhdaLetter">
               <p class="letter-head">Не отправлено · 22 октября 1938</p>
               <p class="hand">Услышишь ли ты меня? Знаешь ли, как люблю? Я не успела тебе сказать, как я тебя люблю. Я не умею сказать и сейчас. Я только говорю: тебе, тебе... Ты всегда со мной, и я - дикая и злая, которая никогда не умела просто заплакать, - я плачу, я плачу, я плачу. Это я - Надя. Где ты? Прощай. Надя.</p>
@@ -1471,7 +1475,7 @@ try{
             </div>
             <button class="pull-handle" type="button" aria-expanded="false" aria-controls="nadezhdaLetter">Достать письмо</button>
           </div>
-          <p class="pull-hint">Письмо Надежды Мандельштам к Осипу. Потяните ярлычок вверх мышью или пальцем, с клавиатуры: Enter.</p>
+          <p class="pull-hint">Письмо Надежды Мандельштам к Осипу. Нажмите на конверт, чтобы достать письмо, или нажмите Enter.</p>
         </div>
         <p class="aside-note aside-note--save">При обыске бумажные рукописи могли забрать и сжечь. Вычеркнуть стихи из человеческой памяти было невозможно. Поэтому нужны были оба способа сразу.</p>
       </div>
@@ -1904,6 +1908,7 @@ if(fan&&fanToggle){
 /* ---------- envelope pull-out ---------- */
 $$(".pullout").forEach(root=>{
   const handle=root.querySelector(".pull-handle");
+  const env=root.querySelector(".envelope-img");
   const letter=root.querySelector(".pullout-letter");
   if(!handle||!letter)return;
   const closedLabel=handle.textContent;
@@ -1914,6 +1919,7 @@ $$(".pullout").forEach(root=>{
     root.classList.toggle("is-pulled",open);
     handle.setAttribute("aria-expanded",open?"true":"false");
     handle.textContent=open?openedLabel:closedLabel;
+    if(env)env.setAttribute("aria-expanded",open?"true":"false");
     letter.style.removeProperty("max-height");
     letter.style.removeProperty("opacity");
   };
@@ -1950,6 +1956,12 @@ $$(".pullout").forEach(root=>{
   handle.addEventListener("keydown",event=>{
     if(event.key==="Enter"||event.key===" "){event.preventDefault();apply(!open)}
   });
+  if(env){
+    env.addEventListener("click",()=>apply(!open));
+    env.addEventListener("keydown",event=>{
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();apply(!open)}
+    });
+  }
 });
 
 /* ---------- ships strip ---------- */
